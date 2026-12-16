@@ -32,6 +32,31 @@ Download **Kite-Setup-x.y.z.exe** (see "Building the installer" below), double-c
   counts its own use).
 - **Stop button**: while Claude is answering, the send button becomes a stop button.
 
+### Projects, threads and agent mode
+
+- **Projects** (in the sidebar) group threads that share **instructions**, a
+  **folder** on your computer and a **memory** Claude keeps notes in. Open a
+  project's ⋯ menu to change them.
+- **Threads** are chats inside a project. Click **+** next to a project to start one.
+- **Project chat** keeps the overview of a project. Ask it for bigger work and it
+  starts threads that work on their own; it can check on them for you.
+- **Agent mode** (the ✦ Agent button by the message box) lets Claude *do*
+  things: read and change files in the project folder, run commands, search the
+  web, use skills and add-ons. Every step is shown and can be opened to see
+  details. The send button becomes **Stop**. Before Claude changes a file, runs
+  a command or uses an add-on, it asks you (you can change this in
+  Settings → Agent). Each task pauses at a spending limit ($2 by default).
+- **Skills** (Settings → Skills) are expert instructions, the same format as
+  Claude Code skills. Add them from a GitHub link (for example
+  `https://github.com/obra/superpowers` or `https://github.com/DietrichGebert/ponytail`),
+  a .zip file (a skill downloaded from claude.ai), a folder, or copy them from
+  Claude Code on this computer. Type `/name` in agent mode to use one, or mark one
+  **Always on** (that's how Ponytail is meant to run).
+- **Add-ons** (Settings → Add-ons) are MCP servers on your computer, such as
+  Roblox Studio or Blender. **Import from the Claude app** copies the ones you
+  already set up there. Blender still needs its add-on running inside Blender,
+  and Roblox Studio needs to be open, just like with the Claude app.
+
 Keyboard shortcuts: **Enter** sends, **Shift+Enter** adds a new line,
 **Ctrl+N** starts a new chat, **Ctrl+B** hides the sidebar, **Ctrl+,** opens Settings.
 
@@ -61,12 +86,6 @@ earlier part at a much lower price. Long chats with attached PDFs or photos
 still cost more per message than short ones, so start a new chat when you
 change topic.
 
-## Coming next
-
-**Agent mode**: let Claude work with files in a folder you choose and search the web,
-showing every step, with a Stop button. It will also load skills (Superpowers, Ponytail,
-the Roblox dev skill) and connect to add-ons on your PC such as Roblox Studio and Blender.
-
 ---
 
 ## For developers
@@ -81,9 +100,11 @@ npm test       # unit tests
 
 Layout:
 
-- `src/main/` runs in the background (Electron main process): `claude.js` talks
-  to the Claude API, `store.js` saves settings, the key and chats,
-  `models.js` holds the model list and prices.
+- `src/main/` runs in the background (Electron main process): `agent.js` is the
+  task loop (chat and agent mode), `claude.js` builds API requests, `tools.js`
+  holds the file and command tools (confined to the project folder), `skills.js`
+  installs and loads skills, `mcp.js` runs add-ons, `store.js` saves settings,
+  the key, chats and projects, `models.js` holds the model list and prices.
 - `src/preload.js` is the narrow bridge the window is allowed to use. The
   window never sees the API key.
 - `src/renderer/` is the window itself (plain HTML, CSS and JavaScript).

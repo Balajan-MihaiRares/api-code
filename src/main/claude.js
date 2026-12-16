@@ -35,16 +35,39 @@ function contentForReplay(content) {
 }
 
 // Turn the stored conversation into the `messages` array for the API.
+// Also makes sure every tool call has an answer: if a task was stopped
+// between Claude asking for a tool and the tool finishing, a "stopped"
+// result is added so the conversation stays valid.
 function buildMessages(storedMessages) {
-  return storedMessages.map((m) => {
+  const out = [];
+  storedMessages.forEach((m, i) => {
     if (m.role === 'assistant') {
-      return { role: 'assistant', content: contentForReplay(m.content) };
+      const content = contentForReplay(m.content);
+      out.push({ role: 'assistant', content });
+      const ids = (Array.isArray(content) ? content : []).filter((b) => b.type === 'tool_use').map((b) => b.id);
+      if (ids.length) {
+        const next = storedMessages[i + 1];
+        const answered = new Set(
+          next && next.role === 'user' && Array.isArray(next.content)
+            ? next.content.filter((b) => b.type === 'tool_result').map((b) => b.tool_use_id)
+            : []
+        );
+        const missing = ids.filter((id) => !answered.has(id));
+        if (missing.length) {
+          out.push({
+            role: 'user',
+            content: missing.map((id) => ({ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Stopped by the user before this ran.' })),
+          });
+        }
+      }
+      return;
     }
-    return { role: 'user', content: m.content };
+    out.push({ role: 'user', content: m.content });
   });
+  return out;
 }
 
-function buildRequest({ model, effort, system, messages }) {
+function buildRequest({ model, effort, system, messages, tools, container }) {
   const modelInfo = findModel(model) || findModel(DEFAULT_MODEL);
   const betas = ['thinking-binding-controls-2026-08-01'];
   const params = {
@@ -65,6 +88,8 @@ function buildRequest({ model, effort, system, messages }) {
     // fraction of the price. This matters a lot on a fixed budget.
     cache_control: { type: 'ephemeral' },
   };
+  if (tools && tools.length) params.tools = tools;
+  if (container) params.container = container;
   if (modelInfo.fallbacks) {
     // If the model declines a request on safety grounds, let the API retry on a
     // suitable fallback model instead of just stopping.

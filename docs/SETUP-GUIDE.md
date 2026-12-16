@@ -6,7 +6,7 @@ Your chats stay on your computer.
 
 ## 1. Install it
 
-1. Get the file **Kite-Setup-0.1.0.exe** (Mihai can send it to you).
+1. Get the file **Kite-Setup-0.2.0.exe** (Mihai can send it to you).
 2. Double-click it.
 3. Windows may show a blue box that says **"Windows protected your PC"**.
    This appears because Kite is a small private app that Microsoft doesn't
@@ -46,6 +46,19 @@ amount into **Spent so far**.
 - **Quick / Balanced / Deep** sets how long Claude thinks. Quick costs the least.
 - The **+** button adds photos, PDFs or text files. You can also drag them in.
 - Each answer shows what it cost.
+
+## 5. Projects and agent mode (optional)
+
+- Click **+** next to **Projects** to make a project. Give it a name, choose a
+  folder (for example your Roblox game's folder), and write a few lines about it.
+- Click **+** next to the project to start a thread, and make sure **✦ Agent**
+  is on. Now Claude can look at and change files in that folder, and search the web.
+- Claude asks before changing files or running anything. Click **Allow** or **Deny**.
+- In **Settings → Add-ons**, click **Import from the Claude app** to use the
+  same add-ons (like Blender or Roblox Studio) you set up in the Claude app.
+- In **Settings → Skills**, paste a GitHub link of a skill and click **Add**.
+
+Agent tasks cost more than chats, often $0.50 to a few dollars each.
 
 **Tips for saving credit:** start a new chat (Ctrl+N) when you change topic,
 because long chats cost more per message. Use Haiku or Sonnet for simple things.

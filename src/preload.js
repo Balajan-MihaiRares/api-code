@@ -4,22 +4,54 @@
 // things listed here; it never sees the API key itself.
 const { contextBridge, ipcRenderer } = require('electron');
 
+const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
+const on = (channel) => (fn) => ipcRenderer.on(channel, (_e, ev) => fn(ev));
+
 contextBridge.exposeInMainWorld('kite', {
-  init: () => ipcRenderer.invoke('app:init'),
-  updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
-  setKey: (key) => ipcRenderer.invoke('key:set', key),
-  clearKey: () => ipcRenderer.invoke('key:clear'),
+  init: call('app:init'),
+  updateSettings: call('settings:update'),
+  setKey: call('key:set'),
+  clearKey: call('key:clear'),
 
-  listChats: () => ipcRenderer.invoke('chats:list'),
-  getChat: (id) => ipcRenderer.invoke('chats:get', id),
-  createChat: (opts) => ipcRenderer.invoke('chats:create', opts),
-  renameChat: (id, title) => ipcRenderer.invoke('chats:rename', id, title),
-  starChat: (id, starred) => ipcRenderer.invoke('chats:star', id, starred),
-  deleteChat: (id) => ipcRenderer.invoke('chats:delete', id),
+  listChats: call('chats:list'),
+  getChat: call('chats:get'),
+  createChat: call('chats:create'),
+  setChatMode: call('chats:setMode'),
+  renameChat: call('chats:rename'),
+  starChat: call('chats:star'),
+  deleteChat: call('chats:delete'),
 
-  send: (payload) => ipcRenderer.invoke('chat:send', payload),
-  stop: (id) => ipcRenderer.invoke('chat:stop', id),
+  send: call('chat:send'),
+  stop: call('chat:stop'),
+  approve: call('chat:approve'),
 
-  onChatEvent: (fn) => ipcRenderer.on('chat:event', (_e, ev) => fn(ev)),
-  onRenamed: (fn) => ipcRenderer.on('chats:renamed', (_e, ev) => fn(ev)),
+  listProjects: call('projects:list'),
+  getProject: call('projects:get'),
+  createProject: call('projects:create'),
+  updateProject: call('projects:update'),
+  deleteProject: call('projects:delete'),
+  projectChat: call('projects:coordinator'),
+  pickFolder: call('dialog:pickFolder'),
+  openPath: call('shell:openPath'),
+
+  listSkills: call('skills:list'),
+  setSkill: call('skills:set'),
+  removeSkill: call('skills:remove'),
+  installSkillGitHub: call('skills:installGitHub'),
+  installSkillFolder: call('skills:installFolder'),
+  installSkillZip: call('skills:installZip'),
+  importClaudeCodeSkills: call('skills:importClaudeCode'),
+  openSkillsFolder: call('skills:openFolder'),
+
+  listAddons: call('mcp:list'),
+  saveAddon: call('mcp:upsert'),
+  setAddon: call('mcp:set'),
+  removeAddon: call('mcp:remove'),
+  importAddons: call('mcp:import'),
+  testAddon: call('mcp:test'),
+
+  onChatEvent: on('chat:event'),
+  onRenamed: on('chats:renamed'),
+  onChatsChanged: on('chats:changed'),
+  onSettings: on('settings:changed'),
 });

@@ -1,7 +1,7 @@
 {
   "name": "kite-chat",
   "productName": "Kite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A private desktop chat app for your own Claude API key.",
   "main": "src/main/main.js",
   "private": true,
@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "adm-zip": "^0.6.1",
     "dompurify": "^3.5.1",
     "marked": "^18.4.2"
   },
