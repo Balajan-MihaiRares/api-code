@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <title>Kite</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- ============ Sidebar ============ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <img src="../../assets/icon.svg" alt="" class="brand-logo" />
+          <span class="brand-name">Kite</span>
+        </div>
+        <button class="icon-btn" id="collapseBtn" title="Hide sidebar (Ctrl+B)" aria-label="Hide sidebar">
+          <svg viewBox="0 0 20 20" width="18" height="18"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="4" x2="8" y2="16" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+      </div>
+
+      <button class="new-chat" id="newChatBtn" title="New chat (Ctrl+N)">
+        <span class="plus">+</span> New chat
+      </button>
+
+      <input class="search" id="searchBox" type="search" placeholder="Search chats" aria-label="Search chats" />
+
+      <nav class="chat-lists" id="chatLists">
+        <div class="list-section" id="starredSection" hidden>
+          <div class="list-heading">Starred</div>
+          <ul id="starredList"></ul>
+        </div>
+        <div class="list-section">
+          <div class="list-heading">Recents</div>
+          <ul id="recentList"></ul>
+          <p class="empty-note" id="noChats">Your chats will show up here.</p>
+        </div>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button class="spend" id="spendBtn" title="Spending (click for details)">
+          <div class="spend-row">
+            <span>Credit used</span>
+            <span id="spendText">$0.00 of $100</span>
+          </div>
+          <div class="spend-bar"><div class="spend-fill" id="spendFill"></div></div>
+        </button>
+        <button class="settings-btn" id="settingsBtn">
+          <span class="avatar" id="avatar">K</span>
+          <span id="userName">Settings</span>
+          <svg viewBox="0 0 20 20" width="16" height="16" class="gear"><path fill="currentColor" d="M11.1 2l.4 2.1c.5.2 1 .5 1.4.8l2-.7 1.1 1.9-1.6 1.4c.1.5.1 1.1 0 1.6l1.6 1.4-1.1 1.9-2-.7c-.4.3-.9.6-1.4.8L11.1 18H8.9l-.4-2.1c-.5-.2-1-.5-1.4-.8l-2 .7L4 13.9l1.6-1.4a5 5 0 010-1.6L4 9.5 5.1 7.6l2 .7c.4-.3.9-.6 1.4-.8L8.9 2h2.2zM10 7.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ============ Main area ============ -->
+    <main class="main" id="main">
+      <header class="topbar">
+        <button class="icon-btn" id="expandBtn" title="Show sidebar (Ctrl+B)" aria-label="Show sidebar" hidden>
+          <svg viewBox="0 0 20 20" width="18" height="18"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="4" x2="8" y2="16" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <button class="chat-title" id="chatTitle" title="Click to rename" hidden></button>
+        <div class="topbar-spacer"></div>
+        <span class="chat-cost" id="chatCost" title="Estimated cost of this chat" hidden></span>
+      </header>
+
+      <!-- Welcome screen (no chat open yet) -->
+      <section class="welcome" id="welcome">
+        <img src="../../assets/icon.svg" alt="" class="welcome-logo" />
+        <h1 id="greeting">Good evening</h1>
+      </section>
+
+      <!-- Conversation -->
+      <section class="thread" id="thread" hidden>
+        <div class="messages" id="messages"></div>
+      </section>
+
+      <!-- Message box -->
+      <div class="composer-wrap" id="composerWrap">
+        <div class="no-key" id="noKeyBanner" hidden>
+          Add your API key to start chatting. <button class="link-btn" id="addKeyBtn">Open Settings</button>
+        </div>
+        <form class="composer" id="composer">
+          <div class="attachments" id="attachments"></div>
+          <textarea id="input" rows="1" placeholder="How can I help you today?" aria-label="Message"></textarea>
+          <div class="composer-row">
+            <button type="button" class="icon-btn round" id="attachBtn" title="Add photos or files" aria-label="Add photos or files">
+              <svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <input type="file" id="fileInput" multiple hidden
+                   accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt,.md,.csv,.json,.html,.css,.js,.ts,.py,.java,.c,.cpp,.cs,.xml,.yaml,.yml,.log" />
+            <div class="composer-spacer"></div>
+            <div class="picker" id="effortPicker">
+              <button type="button" class="picker-btn" id="effortBtn" title="How hard Claude thinks"></button>
+              <div class="menu" id="effortMenu" hidden></div>
+            </div>
+            <div class="picker" id="modelPicker">
+              <button type="button" class="picker-btn" id="modelBtn" title="Choose a model"></button>
+              <div class="menu" id="modelMenu" hidden></div>
+            </div>
+            <button type="submit" class="send-btn" id="sendBtn" title="Send (Enter)" aria-label="Send" disabled>
+              <svg viewBox="0 0 20 20" width="18" height="18" class="send-icon"><path d="M10 15V5M5.5 9.5L10 5l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 20 20" width="14" height="14" class="stop-icon"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </form>
+        <p class="disclaimer">Claude can make mistakes. Please double-check important answers.</p>
+      </div>
+      <div class="drop-overlay" id="dropOverlay" hidden>Drop files to add them to your message</div>
+    </main>
+  </div>
+
+  <!-- ============ Settings dialog ============ -->
+  <dialog class="dialog" id="settingsDialog">
+    <form method="dialog" class="dialog-body" id="settingsForm">
+      <div class="dialog-head">
+        <h2>Settings</h2>
+        <button class="icon-btn" value="close" aria-label="Close">✕</button>
+      </div>
+
+      <section class="field">
+        <label for="nameInput">Your name</label>
+        <input id="nameInput" type="text" placeholder="Used for the greeting" maxlength="40" />
+      </section>
+
+      <section class="field">
+        <label for="keyInput">Claude API key</label>
+        <p class="help" id="keyStatus">No key saved yet.</p>
+        <div class="row">
+          <input id="keyInput" type="password" placeholder="Paste your key (starts with sk-ant-)" autocomplete="off" spellcheck="false" />
+          <button type="button" class="btn primary" id="saveKeyBtn">Save key</button>
+        </div>
+        <p class="help">The key is checked with Claude, then stored encrypted on this computer only.
+          <button type="button" class="link-btn" id="removeKeyBtn" hidden>Remove saved key</button></p>
+        <p class="error" id="keyError" hidden></p>
+      </section>
+
+      <section class="field">
+        <label>Appearance</label>
+        <div class="segmented" id="themeSeg">
+          <button type="button" data-theme="light">Light</button>
+          <button type="button" data-theme="dark">Dark</button>
+          <button type="button" data-theme="system">Match Windows</button>
+        </div>
+      </section>
+
+      <section class="field">
+        <label>Spending</label>
+        <div class="row">
+          <span class="inline-label">Credit on the key ($)</span>
+          <input id="creditInput" type="number" min="0" step="1" class="num" />
+        </div>
+        <div class="row">
+          <span class="inline-label">Spent so far ($)</span>
+          <input id="spentInput" type="number" min="0" step="0.01" class="num" />
+        </div>
+        <p class="help">This is an estimate the app counts from each answer. If you share the key with someone,
+          their copy counts separately, so check the Claude Console's billing page now and then and type the real number here.</p>
+      </section>
+
+      <div class="dialog-foot">
+        <span class="version" id="versionText"></span>
+        <button class="btn" value="close">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Small confirm dialog -->
+  <dialog class="dialog small" id="confirmDialog">
+    <form method="dialog" class="dialog-body">
+      <p id="confirmText"></p>
+      <div class="dialog-foot">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn danger" value="ok" id="confirmOk">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="../../node_modules/marked/lib/marked.umd.js"></script>
+  <script src="../../node_modules/dompurify/dist/purify.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

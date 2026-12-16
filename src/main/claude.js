@@ -1,0 +1,166 @@
+'use strict';
+
+const Anthropic = require('@anthropic-ai/sdk');
+const { findModel, costForUsage, DEFAULT_MODEL, DEFAULT_EFFORT } = require('./models');
+
+const SYSTEM_PROMPT = [
+  'You are a helpful, friendly assistant inside Kite, a private desktop chat app.',
+  'The people using you are not programmers, so explain technical things in plain words',
+  'unless they ask for detail. Use Markdown for structure when it helps readability.',
+].join(' ');
+
+// Block types we are allowed to echo back before a `fallback` boundary.
+const KEEP_BEFORE_FALLBACK = new Set(['text', 'fallback', 'server_tool_use', 'web_search_tool_result', 'web_fetch_tool_result']);
+
+// Make an assistant message's content safe to send back on the next turn.
+//
+// We normally echo the content exactly as the API returned it (thinking
+// blocks included): the API needs them unchanged, and silently drops any a
+// different model can't read. The one rule we must apply ourselves: after a
+// mid-answer model fallback, thinking/tool blocks that appear *before* the last
+// `fallback` block must be left out, while the `fallback` block stays in place.
+function contentForReplay(content) {
+  if (!Array.isArray(content)) return content;
+  let lastFallback = -1;
+  content.forEach((b, i) => {
+    if (b && b.type === 'fallback') lastFallback = i;
+  });
+  const out = [];
+  content.forEach((b, i) => {
+    if (i < lastFallback && !KEEP_BEFORE_FALLBACK.has(b.type)) return;
+    out.push(b);
+  });
+  // The API rejects an assistant message with no content at all.
+  return out.length ? out : [{ type: 'text', text: '(no reply)' }];
+}
+
+// Turn the stored conversation into the `messages` array for the API.
+function buildMessages(storedMessages) {
+  return storedMessages.map((m) => {
+    if (m.role === 'assistant') {
+      return { role: 'assistant', content: contentForReplay(m.content) };
+    }
+    return { role: 'user', content: m.content };
+  });
+}
+
+function buildRequest({ model, effort, system, messages }) {
+  const modelInfo = findModel(model) || findModel(DEFAULT_MODEL);
+  const betas = ['thinking-binding-controls-2026-08-01'];
+  const params = {
+    model: modelInfo.id,
+    max_tokens: 64000,
+    system: system || SYSTEM_PROMPT,
+    messages,
+    // Show a readable summary of the model's thinking. "drop_block" keeps a
+    // conversation working even if an older thinking block no longer matches
+    // (for example after a crash mid-answer), instead of failing with an error.
+    thinking: {
+      type: 'adaptive',
+      display: 'summarized',
+      block_binding: { prefix_mismatch_behavior: 'drop_block' },
+    },
+    output_config: { effort: effort || DEFAULT_EFFORT },
+    // Cache the conversation so each new turn re-reads earlier turns at a
+    // fraction of the price. This matters a lot on a fixed budget.
+    cache_control: { type: 'ephemeral' },
+  };
+  if (modelInfo.fallbacks) {
+    // If the model declines a request on safety grounds, let the API retry on a
+    // suitable fallback model instead of just stopping.
+    betas.push('server-side-fallback-2026-07-01');
+    params.fallbacks = 'default';
+  }
+  params.betas = betas;
+  return params;
+}
+
+// Plain-language error messages for people who are not programmers.
+function friendlyError(err) {
+  if (err instanceof Anthropic.AuthenticationError) {
+    return 'The API key was not accepted. Open Settings and check that it was pasted in full.';
+  }
+  if (err instanceof Anthropic.PermissionDeniedError) {
+    return 'This API key is not allowed to use that model. Try another model, or check the key in the Claude Console.';
+  }
+  if (err instanceof Anthropic.NotFoundError) {
+    return 'That model is not available to this API key. Pick a different model.';
+  }
+  if (err instanceof Anthropic.RateLimitError) {
+    return 'Too many requests right now. Wait a minute and try again.';
+  }
+  if (err instanceof Anthropic.BadRequestError) {
+    const msg = (err.error && err.error.error && err.error.error.message) || err.message || '';
+    if (/credit balance/i.test(msg)) {
+      return 'The API account is out of credit. Add credit in the Claude Console, then try again.';
+    }
+    return `The request was rejected: ${msg}`;
+  }
+  if (err instanceof Anthropic.InternalServerError) {
+    return 'Claude is having trouble right now (server error). Please try again in a moment.';
+  }
+  if (err instanceof Anthropic.APIConnectionError) {
+    return 'Could not reach Claude. Check your internet connection and try again.';
+  }
+  if (err instanceof Anthropic.APIError) {
+    return `Something went wrong (error ${err.status}). Please try again.`;
+  }
+  return err && err.message ? err.message : String(err);
+}
+
+// Stream one reply. `onEvent` gets small UI events:
+//   { type: 'thinking', text }  a piece of the thinking summary
+//   { type: 'text', text }      a piece of the answer
+//   { type: 'notice', text }    something worth telling the user (fallback, etc.)
+// Resolves to { content, model, usage, cost, stopReason } or throws.
+async function streamReply({ apiKey, baseURL, model, effort, system, storedMessages, onEvent, signal }) {
+  const client = new Anthropic({ apiKey, baseURL, maxRetries: 2 });
+  const params = buildRequest({ model, effort, system, messages: buildMessages(storedMessages) });
+  const stream = client.beta.messages.stream(params, { signal });
+
+  for await (const event of stream) {
+    if (event.type === 'content_block_start' && event.content_block.type === 'fallback') {
+      const b = event.content_block;
+      onEvent({ type: 'notice', text: `${b.from && b.from.model} declined, so ${b.to && b.to.model} continued the answer.` });
+    } else if (event.type === 'content_block_delta') {
+      if (event.delta.type === 'text_delta') onEvent({ type: 'text', text: event.delta.text });
+      else if (event.delta.type === 'thinking_delta') onEvent({ type: 'thinking', text: event.delta.thinking });
+    }
+  }
+
+  const message = await stream.finalMessage();
+  const cost = costForUsage(message.model, message.usage);
+  return {
+    content: message.content,
+    model: message.model,
+    usage: message.usage,
+    cost,
+    stopReason: message.stop_reason,
+  };
+}
+
+// Check a key by asking for the model list: free, and fails fast on a bad key.
+async function testKey({ apiKey, baseURL }) {
+  const client = new Anthropic({ apiKey, baseURL, maxRetries: 1 });
+  await client.models.list({ limit: 1 });
+  return true;
+}
+
+// Ask a cheap model for a short title for a new conversation.
+async function makeTitle({ apiKey, baseURL, firstMessage }) {
+  const client = new Anthropic({ apiKey, baseURL, maxRetries: 1 });
+  const message = await client.messages.create({
+    model: 'claude-haiku-5-5',
+    max_tokens: 60,
+    output_config: { effort: 'low' },
+    system: 'Write a short title (2 to 6 words) for a chat that starts with the user message below. Reply with the title only, no quotes or punctuation at the end.',
+    messages: [{ role: 'user', content: firstMessage.slice(0, 2000) }],
+  });
+  const text = message.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  return {
+    title: text.replace(/^["'\s]+|["'.\s]+$/g, '').slice(0, 80) || null,
+    cost: costForUsage(message.model, message.usage),
+  };
+}
+
+module.exports = { streamReply, testKey, makeTitle, friendlyError, buildRequest, buildMessages, contentForReplay, SYSTEM_PROMPT };
