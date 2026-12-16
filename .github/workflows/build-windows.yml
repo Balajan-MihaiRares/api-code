@@ -1,0 +1,68 @@
+name: Build Windows installer
+
+# Pull requests: build the installer so it can be tried (download it from the
+# run's "Artifacts").
+# Merges to main: if package.json has a version that has no release yet,
+# publish it as a GitHub release. Kite on everyone's computer then downloads
+# it by itself.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm test
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Is this a new version?
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          echo "tag=$v" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && ! gh release view "$v" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the installer
+        if: steps.version.outputs.publish != 'true'
+        run: npm run dist
+      - name: Build and publish the new version
+        if: steps.version.outputs.publish == 'true'
+        run: npm run release
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Save the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kite-Setup
+          path: dist/Kite-Setup-*.exe
+          if-no-files-found: error

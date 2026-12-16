@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <title>Kite</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- ============ Sidebar ============ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <img src="../../assets/icon.svg" alt="" class="brand-logo" />
+          <span class="brand-name">Kite</span>
+        </div>
+        <button class="icon-btn" id="collapseBtn" title="Hide sidebar (Ctrl+B)" aria-label="Hide sidebar">
+          <svg viewBox="0 0 20 20" width="18" height="18"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="4" x2="8" y2="16" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+      </div>
+
+      <button class="new-chat" id="newChatBtn" title="New chat (Ctrl+N)">
+        <span class="plus">+</span> New chat
+      </button>
+
+      <input class="search" id="searchBox" type="search" placeholder="Search chats" aria-label="Search chats" />
+
+      <nav class="chat-lists" id="chatLists">
+        <div class="list-section">
+          <div class="list-heading with-btn">Projects
+            <button class="icon-btn tiny" id="newProjectBtn" title="New project" aria-label="New project">+</button>
+          </div>
+          <ul id="projectList"></ul>
+          <p class="empty-note" id="noProjects">Group chats that share files, instructions and memory.</p>
+        </div>
+        <div class="list-section" id="starredSection" hidden>
+          <div class="list-heading">Starred</div>
+          <ul id="starredList"></ul>
+        </div>
+        <div class="list-section">
+          <div class="list-heading">Recents</div>
+          <ul id="recentList"></ul>
+          <p class="empty-note" id="noChats">Your chats will show up here.</p>
+        </div>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button class="update-banner" id="updateBanner" hidden>
+          <span id="updateBannerText">A new version of Kite is ready.</span>
+          <b>Restart to update</b>
+        </button>
+        <button class="spend" id="spendBtn" title="Spending (click for details)">
+          <div class="spend-row">
+            <span>Credit used</span>
+            <span id="spendText">$0.00 of $100</span>
+          </div>
+          <div class="spend-bar"><div class="spend-fill" id="spendFill"></div></div>
+        </button>
+        <button class="settings-btn" id="settingsBtn">
+          <span class="avatar" id="avatar">K</span>
+          <span id="userName">Settings</span>
+          <svg viewBox="0 0 20 20" width="16" height="16" class="gear"><path fill="currentColor" d="M11.1 2l.4 2.1c.5.2 1 .5 1.4.8l2-.7 1.1 1.9-1.6 1.4c.1.5.1 1.1 0 1.6l1.6 1.4-1.1 1.9-2-.7c-.4.3-.9.6-1.4.8L11.1 18H8.9l-.4-2.1c-.5-.2-1-.5-1.4-.8l-2 .7L4 13.9l1.6-1.4a5 5 0 010-1.6L4 9.5 5.1 7.6l2 .7c.4-.3.9-.6 1.4-.8L8.9 2h2.2zM10 7.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ============ Main area ============ -->
+    <main class="main" id="main">
+      <header class="topbar">
+        <button class="icon-btn" id="expandBtn" title="Show sidebar (Ctrl+B)" aria-label="Show sidebar" hidden>
+          <svg viewBox="0 0 20 20" width="18" height="18"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="4" x2="8" y2="16" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <button class="crumb" id="projectCrumb" title="Project settings" hidden></button>
+        <span class="crumb-sep" id="crumbSep" hidden>/</span>
+        <button class="chat-title" id="chatTitle" title="Click to rename" hidden></button>
+        <div class="topbar-spacer"></div>
+        <span class="chat-cost" id="chatCost" title="Estimated cost of this chat" hidden></span>
+        <button class="icon-btn" id="folderBtn" title="Open the project folder" hidden>
+          <svg viewBox="0 0 20 20" width="18" height="18"><path d="M3 6.5A1.5 1.5 0 014.5 5h3l1.5 1.5h6.5A1.5 1.5 0 0117 8v6.5a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+      </header>
+
+      <!-- Welcome screen (no chat open yet) -->
+      <section class="welcome" id="welcome">
+        <img src="../../assets/icon.svg" alt="" class="welcome-logo" />
+        <h1 id="greeting">Good evening</h1>
+        <p class="welcome-sub" id="welcomeSub" hidden></p>
+      </section>
+
+      <!-- Conversation -->
+      <section class="thread" id="thread" hidden>
+        <div class="messages" id="messages"></div>
+      </section>
+
+      <!-- Message box -->
+      <div class="composer-wrap" id="composerWrap">
+        <div class="no-key" id="noKeyBanner" hidden>
+          Add your API key to start chatting. <button class="link-btn" id="addKeyBtn">Open Settings</button>
+        </div>
+        <form class="composer" id="composer">
+          <div class="menu slash-menu" id="slashMenu" hidden></div>
+          <div class="attachments" id="attachments"></div>
+          <textarea id="input" rows="1" placeholder="How can I help you today?" aria-label="Message"></textarea>
+          <div class="composer-row">
+            <button type="button" class="icon-btn round" id="attachBtn" title="Add photos or files" aria-label="Add photos or files">
+              <svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <input type="file" id="fileInput" multiple hidden
+                   accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt,.md,.csv,.json,.html,.css,.js,.ts,.py,.java,.c,.cpp,.cs,.xml,.yaml,.yml,.log" />
+            <button type="button" class="agent-toggle" id="agentBtn" title="Agent mode: Claude can use tools, files, skills and add-ons">
+              <svg viewBox="0 0 20 20" width="15" height="15"><path d="M10 2.5l1.9 4.6 4.6 1.9-4.6 1.9L10 15.5l-1.9-4.6L3.5 9l4.6-1.9z" fill="currentColor"/></svg>
+              Agent
+            </button>
+            <div class="picker" id="folderPicker" hidden>
+              <button type="button" class="folder-chip" id="folderChip" title="The folder Claude works in">
+                <svg viewBox="0 0 20 20" width="14" height="14"><path d="M3 6.5A1.5 1.5 0 014.5 5h3l1.5 1.5h6.5A1.5 1.5 0 0117 8v6.5a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                <span id="folderChipText">Choose folder</span>
+              </button>
+            </div>
+            <div class="composer-spacer"></div>
+            <div class="picker" id="effortPicker">
+              <button type="button" class="picker-btn" id="effortBtn" title="How hard Claude thinks"></button>
+              <div class="menu" id="effortMenu" hidden></div>
+            </div>
+            <div class="picker" id="modelPicker">
+              <button type="button" class="picker-btn" id="modelBtn" title="Choose a model"></button>
+              <div class="menu" id="modelMenu" hidden></div>
+            </div>
+            <button type="submit" class="send-btn" id="sendBtn" title="Send (Enter)" aria-label="Send" disabled>
+              <svg viewBox="0 0 20 20" width="18" height="18" class="send-icon"><path d="M10 15V5M5.5 9.5L10 5l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 20 20" width="14" height="14" class="stop-icon"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor"/></svg>
+            </button>
+          </div>
+        </form>
+        <p class="disclaimer">Claude can make mistakes. Please double-check important answers.</p>
+      </div>
+      <div class="drop-overlay" id="dropOverlay" hidden>Drop files to add them to your message</div>
+    </main>
+  </div>
+
+  <!-- ============ Settings dialog ============ -->
+  <dialog class="dialog" id="settingsDialog">
+    <form method="dialog" class="dialog-body" id="settingsForm">
+      <div class="dialog-head">
+        <h2>Settings</h2>
+        <button class="icon-btn" value="close" aria-label="Close">✕</button>
+      </div>
+      <div class="tabs" id="settingsTabs">
+        <button type="button" data-tab="general" class="on">General</button>
+        <button type="button" data-tab="keys">Keys</button>
+        <button type="button" data-tab="memory">Memory</button>
+        <button type="button" data-tab="agent">Agent</button>
+        <button type="button" data-tab="skills">Skills</button>
+        <button type="button" data-tab="addons">Add-ons</button>
+        <button type="button" data-tab="data">Import &amp; updates</button>
+      </div>
+      <div class="tab-page" data-page="general">
+
+      <section class="field">
+        <label for="nameInput">Your name</label>
+        <input id="nameInput" type="text" placeholder="Used for the greeting" maxlength="40" />
+      </section>
+
+      <section class="field">
+        <label for="instructionsInput">What should Claude know about you?</label>
+        <textarea id="instructionsInput" rows="4" maxlength="8000" placeholder="For example: I'm Mihai, I make Roblox games with a friend. Keep answers short and explain code step by step."></textarea>
+        <p class="help">Used in every new chat and project, whichever key you use.</p>
+      </section>
+
+      <section class="field">
+        <label>Appearance</label>
+        <div class="segmented" id="themeSeg">
+          <button type="button" data-theme="light">Light</button>
+          <button type="button" data-theme="dark">Dark</button>
+          <button type="button" data-theme="system">Match Windows</button>
+        </div>
+        <div class="segmented" id="sizeSeg">
+          <button type="button" data-size="small">Small text</button>
+          <button type="button" data-size="normal">Normal text</button>
+          <button type="button" data-size="large">Large text</button>
+        </div>
+      </section>
+
+      <section class="field">
+        <label>Working folder for new chats</label>
+        <div class="row">
+          <span class="folder-path" id="defaultFolderText">None</span>
+          <button type="button" class="btn" id="defaultFolderBtn">Choose…</button>
+          <button type="button" class="link-btn" id="defaultFolderClear" hidden>Clear</button>
+        </div>
+        <p class="help">In agent mode, Claude can read and change files in this folder (and nowhere else). You can change the folder for any chat with the folder button next to Agent. Projects use their own folder.</p>
+      </section>
+
+      <section class="field">
+        <label class="check-row"><input type="checkbox" id="enterToSendInput" /> Press Enter to send (Shift+Enter for a new line)</label>
+        <p class="help">Turn this off to send with Ctrl+Enter instead.</p>
+      </section>
+
+      </div>
+
+      <div class="tab-page" data-page="keys" hidden>
+        <section class="field">
+          <label>Saved keys</label>
+          <p class="help">Keys are checked with Claude, then stored encrypted on this computer only. Your chats, projects and memory stay the same whichever key you use.</p>
+          <ul class="item-list" id="keyList"></ul>
+          <p class="help" id="keyStatus">No key saved yet.</p>
+        </section>
+        <section class="field">
+          <label for="keyInput">Add a key</label>
+          <div class="row">
+            <input id="keyLabelInput" type="text" placeholder="Name, e.g. Mine" maxlength="40" class="short" />
+            <input id="keyCreditInput" type="number" min="0" step="1" class="num" title="Credit on this key ($)" placeholder="$ credit" />
+          </div>
+          <div class="row">
+            <input id="keyInput" type="password" placeholder="Paste the key (starts with sk-ant-)" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn primary" id="saveKeyBtn">Save key</button>
+          </div>
+          <p class="error" id="keyError" hidden></p>
+        </section>
+        <section class="field">
+          <label>Spending on the key in use</label>
+          <div class="row">
+            <span class="inline-label">Credit on the key ($)</span>
+            <input id="creditInput" type="number" min="0" step="1" class="num" />
+          </div>
+          <div class="row">
+            <span class="inline-label">Spent so far ($)</span>
+            <input id="spentInput" type="number" min="0" step="0.01" class="num" />
+          </div>
+          <p class="help">This is an estimate the app counts from each answer. If you share a key with someone,
+            their copy counts separately, so check the Claude Console's billing page now and then and type the real number here.</p>
+        </section>
+      </div>
+
+      <div class="tab-page" data-page="memory" hidden>
+        <section class="field">
+          <label class="check-row"><input type="checkbox" id="memoryEnabledInput" /> Let Claude use memory in every chat</label>
+          <label class="check-row"><input type="checkbox" id="memoryAutoInput" /> Let Claude add to memory by itself</label>
+          <p class="help">Memory is kept on this computer, so it stays when you switch API keys or models. Projects also have their own memory (in project settings).</p>
+        </section>
+        <section class="field">
+          <label for="memoryText">What Claude remembers</label>
+          <textarea id="memoryText" rows="12" placeholder="Nothing yet. Claude adds notes here as you chat, and you can write your own."></textarea>
+          <div class="row">
+            <button type="button" class="btn primary" id="memorySaveBtn">Save memory</button>
+            <span class="help" id="memoryMsg"></span>
+          </div>
+        </section>
+      </div>
+
+      <div class="tab-page" data-page="agent" hidden>
+        <section class="field">
+          <label>When Claude wants to change things</label>
+          <div class="radio-list" id="permissionList">
+            <label><input type="radio" name="permission" value="ask" /> <span><b>Ask me first</b><br><small>Ask before changing files, running commands or using add-ons.</small></span></label>
+            <label><input type="radio" name="permission" value="edits" /> <span><b>Allow file changes</b><br><small>Change files in the project folder freely, but ask before commands and add-ons.</small></span></label>
+            <label><input type="radio" name="permission" value="all" /> <span><b>Don't ask</b><br><small>Do everything without asking. Only use this if you trust the task.</small></span></label>
+          </div>
+        </section>
+        <section class="field">
+          <label>Spending limit per task</label>
+          <div class="row">
+            <span class="inline-label">Pause a task after it costs ($, 0 = no limit)</span>
+            <input id="taskLimitInput" type="number" min="0" step="0.5" class="num" />
+          </div>
+          <p class="help">Agent tasks can take many steps. When a task reaches this amount, Claude pauses and you can say "continue".</p>
+        </section>
+        <section class="field">
+          <label class="check-row"><input type="checkbox" id="webSearchInput" /> Let Claude search the web and read web pages</label>
+          <p class="help">Web searches cost a little extra on top of tokens.</p>
+        </section>
+      </div>
+
+      <div class="tab-page" data-page="skills" hidden>
+        <section class="field">
+          <label>Installed skills</label>
+          <p class="help">Claude loads a skill when a task needs it, or when you type <code>/skill-name</code> in agent mode. "Always on" adds it to every agent chat.</p>
+          <ul class="item-list" id="skillList"></ul>
+        </section>
+        <section class="field">
+          <label>Add skills</label>
+          <div class="row">
+            <input id="skillUrlInput" type="text" placeholder="GitHub link, e.g. https://github.com/obra/superpowers" />
+            <button type="button" class="btn primary" id="skillUrlBtn">Add</button>
+          </div>
+          <div class="row wrap">
+            <button type="button" class="btn" id="skillZipBtn">From a .zip file…</button>
+            <button type="button" class="btn" id="skillFolderBtn">From a folder…</button>
+            <button type="button" class="btn" id="skillClaudeCodeBtn">Copy from Claude Code</button>
+            <button type="button" class="link-btn" id="skillOpenBtn">Open skills folder</button>
+          </div>
+          <p class="help" id="skillMsg"></p>
+        </section>
+      </div>
+
+      <div class="tab-page" data-page="addons" hidden>
+        <section class="field">
+          <label>Add-ons on this computer</label>
+          <p class="help">Add-ons (MCP servers) let Claude use other apps, such as Roblox Studio or Blender. They're used in agent mode.</p>
+          <ul class="item-list" id="addonList"></ul>
+          <div class="row wrap">
+            <button type="button" class="btn primary" id="addonImportBtn">Import from the Claude app</button>
+            <button type="button" class="btn" id="addonAddBtn">Add one by hand…</button>
+          </div>
+          <p class="help" id="addonMsg"></p>
+        </section>
+        <section class="field" id="addonForm" hidden>
+          <label>New add-on</label>
+          <input id="addonName" type="text" placeholder="Name, e.g. Blender" />
+          <input id="addonCommand" type="text" placeholder="Command, e.g. uvx" />
+          <input id="addonArgs" type="text" placeholder="Arguments, separated by spaces, e.g. blender-mcp" />
+          <div class="row"><button type="button" class="btn primary" id="addonSaveBtn">Save add-on</button><button type="button" class="btn" id="addonCancelBtn">Cancel</button></div>
+        </section>
+      </div>
+
+      <div class="tab-page" data-page="data" hidden>
+        <section class="field">
+          <label>Bring in your chats from Claude</label>
+          <ol class="steps-help">
+            <li>On claude.ai, open <b>Settings → Privacy</b> and click <b>Export data</b>.</li>
+            <li>Claude emails you a download link. Download the .zip file.</li>
+            <li>Click the button below and choose that .zip.</li>
+          </ol>
+          <p class="help">Your chats, projects (with their instructions and files) and Claude's memory come in. Pictures aren't in the export, only text. Importing twice doesn't make copies.</p>
+          <div class="row wrap">
+            <button type="button" class="btn primary" id="importBtn">Import from Claude…</button>
+          </div>
+          <p class="help" id="importMsg"></p>
+        </section>
+        <section class="field">
+          <label>Backup</label>
+          <p class="help">Save all your chats, projects and memory in one file, for example to move to another computer. API keys are never included. Restore it with the Import button above.</p>
+          <div class="row wrap">
+            <button type="button" class="btn" id="backupBtn">Back up my chats…</button>
+            <button type="button" class="link-btn" id="dataFolderBtn">Open Kite's data folder</button>
+          </div>
+        </section>
+        <section class="field">
+          <label>Updates</label>
+          <label class="check-row"><input type="checkbox" id="autoUpdateInput" /> Keep Kite up to date by itself</label>
+          <p class="help" id="updateText">You have the latest version.</p>
+          <div class="row wrap">
+            <button type="button" class="btn" id="checkUpdateBtn">Check for updates</button>
+            <button type="button" class="btn primary" id="installUpdateBtn" hidden>Restart and update</button>
+          </div>
+          <details class="more">
+            <summary>Kite's GitHub project is private?</summary>
+            <p class="help">Paste a GitHub token that can read it (a fine-grained token with "Contents: read" on the project). It's stored encrypted on this computer.</p>
+            <div class="row">
+              <input id="updateTokenInput" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" />
+              <button type="button" class="btn" id="updateTokenBtn">Save</button>
+            </div>
+            <p class="help" id="updateTokenMsg"></p>
+          </details>
+        </section>
+      </div>
+
+      <div class="dialog-foot">
+        <span class="version" id="versionText"></span>
+        <button class="btn" value="close">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ Project dialog ============ -->
+  <dialog class="dialog" id="projectDialog">
+    <form method="dialog" class="dialog-body" id="projectForm">
+      <div class="dialog-head">
+        <h2 id="projectDialogTitle">Project</h2>
+        <button class="icon-btn" value="close" aria-label="Close">✕</button>
+      </div>
+      <section class="field">
+        <label for="projName">Name</label>
+        <input id="projName" type="text" maxlength="80" placeholder="e.g. My Roblox game" />
+      </section>
+      <section class="field">
+        <label>Folder on this computer</label>
+        <div class="row">
+          <span class="folder-path" id="projFolder">No folder chosen</span>
+          <button type="button" class="btn" id="projFolderBtn">Choose…</button>
+        </div>
+        <p class="help">Claude can read and change files in this folder (and nowhere else) in agent mode.</p>
+      </section>
+      <section class="field">
+        <label for="projInstructions">Instructions</label>
+        <textarea id="projInstructions" rows="4" placeholder="What every chat in this project should know, e.g. what you're building and how you like answers."></textarea>
+        <p class="help">Used by new threads. Threads that already started keep the instructions they began with.</p>
+      </section>
+      <section class="field" id="projFilesField">
+        <label>Project files</label>
+        <p class="help">Text files every chat in this project can read, like notes, design docs or scripts.</p>
+        <ul class="item-list" id="projFiles"></ul>
+        <div class="row"><button type="button" class="btn" id="projAddFilesBtn">Add files…</button><span class="help" id="projFilesMsg"></span></div>
+      </section>
+      <section class="field">
+        <label for="projMemory">Memory</label>
+        <textarea id="projMemory" rows="5" placeholder="Claude writes notes here that later chats in this project can use. You can edit them too."></textarea>
+      </section>
+      <div class="dialog-foot">
+        <button type="button" class="btn danger-outline" id="projDeleteBtn">Delete project</button>
+        <span class="version"></span>
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="save" id="projSaveBtn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Small confirm dialog -->
+  <dialog class="dialog small" id="confirmDialog">
+    <form method="dialog" class="dialog-body">
+      <p id="confirmText"></p>
+      <div class="dialog-foot">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn danger" value="ok" id="confirmOk">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="../../node_modules/marked/lib/marked.umd.js"></script>
+  <script src="../../node_modules/dompurify/dist/purify.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
