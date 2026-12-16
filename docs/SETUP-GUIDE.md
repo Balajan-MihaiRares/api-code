@@ -6,13 +6,17 @@ Your chats stay on your computer.
 
 ## 1. Install it
 
-1. Get the file **Kite-Setup-0.2.0.exe** (Mihai can send it to you).
+1. Get the file **Kite-Setup-0.3.0.exe** (Mihai can send it to you).
 2. Double-click it.
 3. Windows may show a blue box that says **"Windows protected your PC"**.
    This appears because Kite is a small private app that Microsoft doesn't
    know. Click **More info**, then **Run anyway**.
 4. Kite installs by itself in a few seconds and opens. You'll also find a
    **Kite** icon on your desktop and in the Start menu.
+
+You only do this once. After that, Kite downloads new versions by itself.
+When one is ready, a box in the bottom left says **Restart to update**
+(it also updates the next time you close Kite).
 
 ## 2. Add your API key
 
@@ -22,18 +26,22 @@ Your chats stay on your computer.
    "Kite – your name", so each person has their own key and you can see who
    used what.
 3. Copy the key. It starts with `sk-ant-` and is shown only once.
-4. In Kite, the Settings window opens by itself the first time. Paste the
-   key and click **Save key**. Kite checks it and says "Saved" when it works.
+4. In Kite, the Settings window opens by itself the first time, on **Keys**.
+   Give the key a name, type how many dollars of credit it has (for example
+   100), paste the key and click **Save key**. Kite checks it first.
 
 Keep the key private: anyone who has it can spend the credit.
 
-## 3. Set the spend counter
+You can save more than one key (for example a new one when the credit runs
+out) and switch with **Use this key**. Your chats, projects and memory stay
+the same whichever key you use.
 
-In the same Settings window, under **Spending**, type how many dollars of
-credit the account has (for example 100). The bar in the bottom left of
-Kite shows roughly how much you have used. It only counts your own copy,
-so now and then check **Billing** in the Claude Console and type the real
-amount into **Spent so far**.
+## 3. The spend counter
+
+The bar in the bottom left shows roughly how much of the key in use you
+have spent. It only counts your own copy, so now and then check **Billing**
+in the Claude Console and type the real amount into **Settings → Keys →
+Spent so far**.
 
 ## 4. Start chatting
 
@@ -47,12 +55,34 @@ amount into **Spent so far**.
 - The **+** button adds photos, PDFs or text files. You can also drag them in.
 - Each answer shows what it cost.
 
-## 5. Projects and agent mode (optional)
+## 5. Bring your chats over from Claude (optional)
+
+1. On claude.ai, open **Settings → Privacy** and click **Export data**.
+2. Claude emails you a link. Download the .zip file.
+3. In Kite, open **Settings → Import & updates**, click **Import from Claude…**
+   and choose the .zip.
+
+Your chats, projects (with their instructions and files) and Claude's memory
+come in, and you can carry on any chat. Pictures aren't in the export, only text.
+
+## 6. Memory and your details
+
+- **Settings → General → What should Claude know about you?** Write a few
+  lines about yourself and how you like answers. Every new chat uses it.
+- **Settings → Memory** shows what Claude remembers about you and your work.
+  Claude adds to it by itself as you chat (you can turn that off), and you
+  can edit it. Each project also has its own memory.
+
+## 7. Projects, folders and agent mode (optional)
 
 - Click **+** next to **Projects** to make a project. Give it a name, choose a
   folder (for example your Roblox game's folder), and write a few lines about it.
 - Click **+** next to the project to start a thread, and make sure **✦ Agent**
   is on. Now Claude can look at and change files in that folder, and search the web.
+- In any chat with **✦ Agent** on, the folder button next to it picks the
+  folder Claude works in. **Settings → General** sets a folder for all new chats.
+- In project settings, **Add files…** gives every chat in the project your
+  notes or documents to read.
 - Claude asks before changing files or running anything. Click **Allow** or **Deny**.
 - In **Settings → Add-ons**, click **Import from the Claude app** to use the
   same add-ons (like Blender or Roblox Studio) you set up in the Claude app.
@@ -69,6 +99,10 @@ because long chats cost more per message. Use Haiku or Sonnet for simple things.
   deleted. Make a new one in the Console and paste it again.
 - **"out of credit"**: add credit in the Console under Billing.
 - **"Could not reach Claude"**: check your internet connection.
+
+**Moving to another computer:** **Settings → Import & updates → Back up my
+chats…** saves everything except your keys in one file. On the new computer,
+install Kite and import that file the same way.
 
 To uninstall Kite, go to Windows **Settings → Apps**, find Kite, and click
 Uninstall. Your chats stay saved in `%APPDATA%\Kite` in case you reinstall.

@@ -295,7 +295,7 @@ pre:hover .copy-code { opacity: 1; }
 
 /* ============ Dialogs ============ */
 .dialog {
-  border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(560px, 92vw);
+  border: 1px solid var(--border); border-radius: 16px; padding: 0; width: min(620px, 92vw);
   background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow);
 }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
@@ -355,7 +355,7 @@ pre:hover .copy-code { opacity: 1; }
 
 /* ============ Settings tabs ============ */
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-top: -6px; }
-.tabs button { border: 0; background: transparent; padding: 7px 12px; color: var(--text-soft); border-bottom: 2px solid transparent; }
+.tabs button { border: 0; background: transparent; padding: 7px 9px; white-space: nowrap; color: var(--text-soft); border-bottom: 2px solid transparent; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .tab-page { display: flex; flex-direction: column; gap: 18px; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
 .radio-list { display: flex; flex-direction: column; gap: 8px; }
@@ -413,3 +413,32 @@ pre:hover .copy-code { opacity: 1; }
 
 .slash-menu { bottom: calc(100% + 6px); left: 10px; right: auto; min-width: 320px; max-height: 300px; overflow-y: auto; }
 .app.empty .slash-menu { bottom: auto; top: calc(100% + 6px); }
+
+/* ============ Kite 0.3: folders, keys, memory, updates ============ */
+.tabs { flex-wrap: wrap; }
+.folder-chip {
+  display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: transparent;
+  border-radius: 8px; padding: 5px 10px; font-size: 13px; color: var(--text-soft); max-width: 220px;
+}
+.folder-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-chip:hover { background: var(--bg-hover); color: var(--text); }
+.folder-chip.empty { border-style: dashed; }
+#folderPicker { margin-left: 6px; }
+#sizeSeg { margin-top: 8px; }
+.item-list li.active { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.item-list .item-actions { display: flex; gap: 10px; align-items: center; flex: none; font-size: 12.5px; }
+.badge { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: var(--accent-text); vertical-align: 1px; }
+.btn.small { padding: 4px 10px; font-size: 12.5px; }
+.danger-text { color: var(--danger); }
+input.short { flex: 1; }
+.inline-edit { font: inherit; font-weight: 600; padding: 2px 6px; }
+.steps-help { margin: 0; padding-left: 20px; font-size: 13.5px; color: var(--text-soft); display: flex; flex-direction: column; gap: 3px; }
+details.more summary { cursor: pointer; font-size: 13px; color: var(--text-soft); margin-top: 4px; }
+details.more[open] summary { margin-bottom: 6px; }
+.update-banner {
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text); border-radius: 10px; padding: 8px 10px; text-align: left; font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px;
+}
+.update-banner b { color: var(--accent); }
+.update-banner:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.msg .imported-tag { font-size: 11.5px; color: var(--text-faint); }

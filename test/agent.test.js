@@ -11,12 +11,15 @@ const path = require('path');
 test('system prompt carries project, memory, skills and always-on skills', () => {
   const s = buildSystemPrompt({
     mode: 'agent',
-    project: { name: 'Obby', folder: 'C:\\games\\obby', instructions: 'Use Luau.', memory: 'Spawn is at 0,0,0' },
+    project: { name: 'Obby', folder: 'C:\\games\\obby', instructions: 'Use Luau.', memory: 'Spawn is at 0,0,0', knowledge: [{ name: 'design.md', text: 'Ten levels.' }] },
+    folder: 'C:\\games\\obby',
+    memory: { enabled: true, writable: true, text: 'Mihai likes short answers.' },
+    customInstructions: 'Call me Mihai.',
     skills: [{ name: 'ponytail', description: 'Lazy senior dev' }],
     alwaysOn: [{ name: 'ponytail', body: 'Write one line.' }],
     now: new Date('2026-12-16T12:00:00Z'),
   });
-  for (const part of ['Obby', 'C:\\games\\obby', 'Use Luau.', 'Spawn is at 0,0,0', '- ponytail: Lazy senior dev', '<always_on_skill name="ponytail">', 'Agent mode is on']) {
+  for (const part of ['Obby', 'C:\\games\\obby', 'Use Luau.', 'Spawn is at 0,0,0', '- ponytail: Lazy senior dev', '<always_on_skill name="ponytail">', 'Agent mode is on', 'Mihai likes short answers.', 'remember', 'Call me Mihai.', '<file name="design.md">', 'Ten levels.']) {
     assert.ok(s.includes(part), part);
   }
 });
@@ -45,4 +48,12 @@ test('imports add-ons from the Claude desktop app config and extensions', () => 
   assert.strictEqual(found[1].name, 'Blender');
   assert.deepStrictEqual(found[1].args, ['blender-mcp', '--port', '9876']);
   assert.strictEqual(found[1].env.DIR, ext);
+});
+
+test('without memory or folder the prompt says so and offers no memory tools', () => {
+  const s = buildSystemPrompt({ mode: 'agent', memory: { enabled: false } });
+  assert.ok(!s.includes('<memory>'));
+  assert.ok(s.includes('No working folder is set'));
+  const r = buildSystemPrompt({ mode: 'chat', memory: { enabled: true, writable: false, text: '' } });
+  assert.ok(r.includes('You cannot change it.'));
 });

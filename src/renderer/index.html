@@ -47,6 +47,10 @@
       </nav>
 
       <div class="sidebar-bottom">
+        <button class="update-banner" id="updateBanner" hidden>
+          <span id="updateBannerText">A new version of Kite is ready.</span>
+          <b>Restart to update</b>
+        </button>
         <button class="spend" id="spendBtn" title="Spending (click for details)">
           <div class="spend-row">
             <span>Credit used</span>
@@ -109,6 +113,12 @@
               <svg viewBox="0 0 20 20" width="15" height="15"><path d="M10 2.5l1.9 4.6 4.6 1.9-4.6 1.9L10 15.5l-1.9-4.6L3.5 9l4.6-1.9z" fill="currentColor"/></svg>
               Agent
             </button>
+            <div class="picker" id="folderPicker" hidden>
+              <button type="button" class="folder-chip" id="folderChip" title="The folder Claude works in">
+                <svg viewBox="0 0 20 20" width="14" height="14"><path d="M3 6.5A1.5 1.5 0 014.5 5h3l1.5 1.5h6.5A1.5 1.5 0 0117 8v6.5a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                <span id="folderChipText">Choose folder</span>
+              </button>
+            </div>
             <div class="composer-spacer"></div>
             <div class="picker" id="effortPicker">
               <button type="button" class="picker-btn" id="effortBtn" title="How hard Claude thinks"></button>
@@ -139,9 +149,12 @@
       </div>
       <div class="tabs" id="settingsTabs">
         <button type="button" data-tab="general" class="on">General</button>
+        <button type="button" data-tab="keys">Keys</button>
+        <button type="button" data-tab="memory">Memory</button>
         <button type="button" data-tab="agent">Agent</button>
         <button type="button" data-tab="skills">Skills</button>
         <button type="button" data-tab="addons">Add-ons</button>
+        <button type="button" data-tab="data">Import &amp; updates</button>
       </div>
       <div class="tab-page" data-page="general">
 
@@ -151,15 +164,9 @@
       </section>
 
       <section class="field">
-        <label for="keyInput">Claude API key</label>
-        <p class="help" id="keyStatus">No key saved yet.</p>
-        <div class="row">
-          <input id="keyInput" type="password" placeholder="Paste your key (starts with sk-ant-)" autocomplete="off" spellcheck="false" />
-          <button type="button" class="btn primary" id="saveKeyBtn">Save key</button>
-        </div>
-        <p class="help">The key is checked with Claude, then stored encrypted on this computer only.
-          <button type="button" class="link-btn" id="removeKeyBtn" hidden>Remove saved key</button></p>
-        <p class="error" id="keyError" hidden></p>
+        <label for="instructionsInput">What should Claude know about you?</label>
+        <textarea id="instructionsInput" rows="4" maxlength="8000" placeholder="For example: I'm Mihai, I make Roblox games with a friend. Keep answers short and explain code step by step."></textarea>
+        <p class="help">Used in every new chat and project, whichever key you use.</p>
       </section>
 
       <section class="field">
@@ -169,22 +176,78 @@
           <button type="button" data-theme="dark">Dark</button>
           <button type="button" data-theme="system">Match Windows</button>
         </div>
+        <div class="segmented" id="sizeSeg">
+          <button type="button" data-size="small">Small text</button>
+          <button type="button" data-size="normal">Normal text</button>
+          <button type="button" data-size="large">Large text</button>
+        </div>
       </section>
 
       <section class="field">
-        <label>Spending</label>
+        <label>Working folder for new chats</label>
         <div class="row">
-          <span class="inline-label">Credit on the key ($)</span>
-          <input id="creditInput" type="number" min="0" step="1" class="num" />
+          <span class="folder-path" id="defaultFolderText">None</span>
+          <button type="button" class="btn" id="defaultFolderBtn">Choose…</button>
+          <button type="button" class="link-btn" id="defaultFolderClear" hidden>Clear</button>
         </div>
-        <div class="row">
-          <span class="inline-label">Spent so far ($)</span>
-          <input id="spentInput" type="number" min="0" step="0.01" class="num" />
-        </div>
-        <p class="help">This is an estimate the app counts from each answer. If you share the key with someone,
-          their copy counts separately, so check the Claude Console's billing page now and then and type the real number here.</p>
+        <p class="help">In agent mode, Claude can read and change files in this folder (and nowhere else). You can change the folder for any chat with the folder button next to Agent. Projects use their own folder.</p>
       </section>
 
+      <section class="field">
+        <label class="check-row"><input type="checkbox" id="enterToSendInput" /> Press Enter to send (Shift+Enter for a new line)</label>
+        <p class="help">Turn this off to send with Ctrl+Enter instead.</p>
+      </section>
+
+      </div>
+
+      <div class="tab-page" data-page="keys" hidden>
+        <section class="field">
+          <label>Saved keys</label>
+          <p class="help">Keys are checked with Claude, then stored encrypted on this computer only. Your chats, projects and memory stay the same whichever key you use.</p>
+          <ul class="item-list" id="keyList"></ul>
+          <p class="help" id="keyStatus">No key saved yet.</p>
+        </section>
+        <section class="field">
+          <label for="keyInput">Add a key</label>
+          <div class="row">
+            <input id="keyLabelInput" type="text" placeholder="Name, e.g. Mine" maxlength="40" class="short" />
+            <input id="keyCreditInput" type="number" min="0" step="1" class="num" title="Credit on this key ($)" placeholder="$ credit" />
+          </div>
+          <div class="row">
+            <input id="keyInput" type="password" placeholder="Paste the key (starts with sk-ant-)" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn primary" id="saveKeyBtn">Save key</button>
+          </div>
+          <p class="error" id="keyError" hidden></p>
+        </section>
+        <section class="field">
+          <label>Spending on the key in use</label>
+          <div class="row">
+            <span class="inline-label">Credit on the key ($)</span>
+            <input id="creditInput" type="number" min="0" step="1" class="num" />
+          </div>
+          <div class="row">
+            <span class="inline-label">Spent so far ($)</span>
+            <input id="spentInput" type="number" min="0" step="0.01" class="num" />
+          </div>
+          <p class="help">This is an estimate the app counts from each answer. If you share a key with someone,
+            their copy counts separately, so check the Claude Console's billing page now and then and type the real number here.</p>
+        </section>
+      </div>
+
+      <div class="tab-page" data-page="memory" hidden>
+        <section class="field">
+          <label class="check-row"><input type="checkbox" id="memoryEnabledInput" /> Let Claude use memory in every chat</label>
+          <label class="check-row"><input type="checkbox" id="memoryAutoInput" /> Let Claude add to memory by itself</label>
+          <p class="help">Memory is kept on this computer, so it stays when you switch API keys or models. Projects also have their own memory (in project settings).</p>
+        </section>
+        <section class="field">
+          <label for="memoryText">What Claude remembers</label>
+          <textarea id="memoryText" rows="12" placeholder="Nothing yet. Claude adds notes here as you chat, and you can write your own."></textarea>
+          <div class="row">
+            <button type="button" class="btn primary" id="memorySaveBtn">Save memory</button>
+            <span class="help" id="memoryMsg"></span>
+          </div>
+        </section>
       </div>
 
       <div class="tab-page" data-page="agent" hidden>
@@ -252,6 +315,48 @@
         </section>
       </div>
 
+      <div class="tab-page" data-page="data" hidden>
+        <section class="field">
+          <label>Bring in your chats from Claude</label>
+          <ol class="steps-help">
+            <li>On claude.ai, open <b>Settings → Privacy</b> and click <b>Export data</b>.</li>
+            <li>Claude emails you a download link. Download the .zip file.</li>
+            <li>Click the button below and choose that .zip.</li>
+          </ol>
+          <p class="help">Your chats, projects (with their instructions and files) and Claude's memory come in. Pictures aren't in the export, only text. Importing twice doesn't make copies.</p>
+          <div class="row wrap">
+            <button type="button" class="btn primary" id="importBtn">Import from Claude…</button>
+          </div>
+          <p class="help" id="importMsg"></p>
+        </section>
+        <section class="field">
+          <label>Backup</label>
+          <p class="help">Save all your chats, projects and memory in one file, for example to move to another computer. API keys are never included. Restore it with the Import button above.</p>
+          <div class="row wrap">
+            <button type="button" class="btn" id="backupBtn">Back up my chats…</button>
+            <button type="button" class="link-btn" id="dataFolderBtn">Open Kite's data folder</button>
+          </div>
+        </section>
+        <section class="field">
+          <label>Updates</label>
+          <label class="check-row"><input type="checkbox" id="autoUpdateInput" /> Keep Kite up to date by itself</label>
+          <p class="help" id="updateText">You have the latest version.</p>
+          <div class="row wrap">
+            <button type="button" class="btn" id="checkUpdateBtn">Check for updates</button>
+            <button type="button" class="btn primary" id="installUpdateBtn" hidden>Restart and update</button>
+          </div>
+          <details class="more">
+            <summary>Kite's GitHub project is private?</summary>
+            <p class="help">Paste a GitHub token that can read it (a fine-grained token with "Contents: read" on the project). It's stored encrypted on this computer.</p>
+            <div class="row">
+              <input id="updateTokenInput" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" />
+              <button type="button" class="btn" id="updateTokenBtn">Save</button>
+            </div>
+            <p class="help" id="updateTokenMsg"></p>
+          </details>
+        </section>
+      </div>
+
       <div class="dialog-foot">
         <span class="version" id="versionText"></span>
         <button class="btn" value="close">Done</button>
@@ -282,6 +387,12 @@
         <label for="projInstructions">Instructions</label>
         <textarea id="projInstructions" rows="4" placeholder="What every chat in this project should know, e.g. what you're building and how you like answers."></textarea>
         <p class="help">Used by new threads. Threads that already started keep the instructions they began with.</p>
+      </section>
+      <section class="field" id="projFilesField">
+        <label>Project files</label>
+        <p class="help">Text files every chat in this project can read, like notes, design docs or scripts.</p>
+        <ul class="item-list" id="projFiles"></ul>
+        <div class="row"><button type="button" class="btn" id="projAddFilesBtn">Add files…</button><span class="help" id="projFilesMsg"></span></div>
       </section>
       <section class="field">
         <label for="projMemory">Memory</label>

@@ -57,6 +57,27 @@ Download **Kite-Setup-x.y.z.exe** (see "Building the installer" below), double-c
   already set up there. Blender still needs its add-on running inside Blender,
   and Roblox Studio needs to be open, just like with the Claude app.
 
+### Memory, keys, import and updates
+
+- **Memory** (Settings → Memory): notes about you and your work that every chat
+  and project can read. Claude adds to it by itself (you can turn that off) and
+  you can edit it. It's stored on this computer, so it stays when you switch keys.
+- **About you** (Settings → General): a few lines every new chat starts with.
+- **Several API keys** (Settings → Keys): save more than one, switch with
+  **Use this key**. Each key keeps its own credit and spend.
+- **Working folder for any chat**: with ✦ Agent on, the folder button next to it
+  picks the folder Claude works in. Settings → General sets one for new chats.
+- **Project files**: text files every chat in a project reads (project settings).
+- **Import from Claude** (Settings → Import & updates): import the .zip from
+  claude.ai → Settings → Privacy → Export data. Chats, projects (instructions
+  and files) and Claude's memory come in. Importing twice doesn't make copies.
+- **Backup**: one .zip with all chats, projects and memory (never the keys), to
+  move to another computer. Restore it with the same Import button.
+- **Automatic updates**: Kite checks GitHub releases when it starts and every
+  4 hours, downloads a new version in the background, and installs it when you
+  click **Restart to update** or the next time Kite closes.
+- **Text size** and **Enter to send** (Settings → General).
+
 Keyboard shortcuts: **Enter** sends, **Shift+Enter** adds a new line,
 **Ctrl+N** starts a new chat, **Ctrl+B** hides the sidebar, **Ctrl+,** opens Settings.
 
@@ -104,7 +125,9 @@ Layout:
   task loop (chat and agent mode), `claude.js` builds API requests, `tools.js`
   holds the file and command tools (confined to the project folder), `skills.js`
   installs and loads skills, `mcp.js` runs add-ons, `store.js` saves settings,
-  the key, chats and projects, `models.js` holds the model list and prices.
+  keys, memory, chats and projects, `importer.js` reads Claude exports and Kite
+  backups, `updater.js` handles automatic updates, `models.js` holds the model
+  list and prices.
 - `src/preload.js` is the narrow bridge the window is allowed to use. The
   window never sees the API key.
 - `src/renderer/` is the window itself (plain HTML, CSS and JavaScript).
@@ -115,7 +138,16 @@ GitHub builds the Windows installer automatically on every push and pull request
 (see `.github/workflows/build-windows.yml`). To download it: open the repository on
 GitHub, go to **Actions → Build Windows installer**, click the latest green run, and
 download **Kite-Setup** under *Artifacts* (it's a zip with the .exe inside).
-Pushing a tag such as `v0.1.0` also attaches the .exe to a GitHub Release.
+### Releasing a new version
+
+When a change with a new `version` in `package.json` is merged into `main`, the
+same workflow publishes it as a GitHub release (tag `v<version>`, with the
+installer and `latest.yml`). Every installed copy of Kite then finds it and
+updates itself. Merging without changing the version publishes nothing.
+
+Installed copies can only read releases they have access to: if the repository
+is private, each person adds a GitHub token with read access in
+Settings → Import & updates.
 
 On a Windows computer you can build it yourself with `npm run dist`; the installer
 lands in `dist/`.

@@ -20,6 +20,9 @@ const state = {
   current: null, // full conversation object
   draftProjectId: null, // project of the new, unsaved thread
   draftMode: 'chat', // mode of the new, unsaved chat
+  draftFolder: undefined, // folder of the new, unsaved chat (undefined = the default)
+  keys: [], // saved API keys (label, hint, spend; never the key itself)
+  update: null, // state of automatic updates
   live: new Map(), // conversationId -> live task state while working
   attachments: [],
   search: '',
@@ -69,12 +72,15 @@ function toast(text) {
 // Plain-words label for a tool step (mirrors describeTool in agent.js).
 function describeTool(name, input = {}) {
   switch (name) {
-    case 'list_files': return `Looking at files in ${input.path || 'the project folder'}`;
+    case 'list_files': return `Looking at files in ${!input.path || input.path === '.' ? 'the folder' : input.path}`;
     case 'read_file': return `Reading ${input.path || 'a file'}`;
     case 'search_files': return `Searching files for "${input.pattern || ''}"`;
     case 'write_file': return `Writing ${input.path || 'a file'}`;
     case 'edit_file': return `Editing ${input.path || 'a file'}`;
     case 'run_command': return `Running: ${input.command || 'a command'}`;
+    case 'read_memory': return 'Reading memory';
+    case 'remember': return `Remembering: ${input.note || ''}`;
+    case 'update_memory': return 'Updating memory';
     case 'read_project_memory': return 'Reading project memory';
     case 'update_project_memory': return 'Updating project memory';
     case 'load_skill': return `Loading the ${input.name || ''} skill`;
@@ -93,7 +99,7 @@ function toolIcon(name) {
   if (name === 'run_command') return '›_';
   if (name === 'write_file' || name === 'edit_file') return '✎';
   if (name.includes('skill')) return '★';
-  if (name.includes('memory')) return '🧠';
+  if (name.includes('memory') || name === 'remember') return '🧠';
   if (name.includes('thread')) return '⇄';
   if (name.includes('__')) return '🧩';
   return '📄';
@@ -109,6 +115,9 @@ function applyTheme() {
   const dark = pref === 'dark' || (pref === 'system' && darkQuery.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelectorAll('#themeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.theme === pref));
+  const size = state.settings.textSize || 'normal';
+  document.documentElement.dataset.size = size;
+  document.querySelectorAll('#sizeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.size === size));
 }
 darkQuery.addEventListener('change', () => state.settings && applyTheme());
 
@@ -222,7 +231,7 @@ function closeMenus() {
   $('effortMenu').hidden = true;
 }
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.menu') && !e.target.closest('.picker-btn') && !e.target.closest('.dots')) closeMenus();
+  if (!e.target.closest('.menu') && !e.target.closest('.picker-btn') && !e.target.closest('.dots') && !e.target.closest('.folder-chip')) closeMenus();
 });
 
 function popupMenu(anchor, items) {
@@ -239,8 +248,10 @@ function popupMenu(anchor, items) {
   }
   const r = anchor.getBoundingClientRect();
   menu.style.position = 'fixed';
-  menu.style.left = `${Math.min(r.left, window.innerWidth - 210)}px`;
-  menu.style.top = `${r.bottom + 4}px`;
+  menu.style.left = `${Math.min(r.left, window.innerWidth - 260)}px`;
+  // Open upwards when there is no room below (for example in the message box).
+  if (r.bottom > window.innerHeight - 200) menu.style.bottom = `${window.innerHeight - r.top + 4}px`;
+  else menu.style.top = `${r.bottom + 4}px`;
   document.body.appendChild(menu);
   openMenuEl = menu;
 }
@@ -300,6 +311,7 @@ function newChat() {
   state.current = null;
   state.draftProjectId = null;
   state.draftMode = 'chat';
+  state.draftFolder = undefined;
   renderAll();
   $('input').focus();
 }
@@ -309,6 +321,7 @@ function newThread(projectId) {
   state.current = null;
   state.draftProjectId = projectId;
   state.draftMode = 'agent';
+  state.draftFolder = undefined;
   state.openProjects.add(projectId);
   renderAll();
   $('input').focus();
@@ -365,16 +378,66 @@ function renderTopbar() {
   const cost = $('chatCost');
   cost.hidden = !c || !(c.cost > 0);
   if (c) cost.textContent = `This chat: ${money(c.cost)}`;
-  $('folderBtn').hidden = !(p && p.folder);
+  $('folderBtn').hidden = !currentFolder();
+  $('folderBtn').title = currentFolder() ? `Open ${currentFolder()}` : '';
 }
+
+// The folder the open chat works in: its own, or else its project's.
+function currentFolder() {
+  const c = state.current;
+  const p = projectOf(c);
+  if (c) return c.folder || (p && p.folder) || null;
+  if (state.draftFolder !== undefined) return state.draftFolder || (p && p.folder) || null;
+  return (p && p.folder) || (!p && state.settings.defaultFolder) || null;
+}
+
+function folderName(f) {
+  return f.split(/[\\/]/).filter(Boolean).pop() || f;
+}
+
+function renderFolderChip() {
+  const show = currentMode() === 'agent';
+  $('folderPicker').hidden = !show;
+  if (!show) return;
+  const f = currentFolder();
+  $('folderChipText').textContent = f ? folderName(f) : 'Choose folder';
+  $('folderChip').classList.toggle('empty', !f);
+  $('folderChip').title = f ? `Claude works in ${f}` : 'Choose a folder Claude can read and change files in';
+}
+
+async function setFolder(folder) {
+  if (state.current) {
+    state.current = (await window.kite.setChatFolder(state.current.id, folder)) || state.current;
+  } else state.draftFolder = folder;
+  renderTopbar();
+  renderFolderChip();
+}
+
+$('folderChip').addEventListener('click', async () => {
+  const f = currentFolder();
+  const p = projectOf(state.current);
+  const own = state.current ? state.current.folder : state.draftFolder;
+  const pick = async () => {
+    const chosen = await window.kite.pickFolder();
+    if (chosen) setFolder(chosen);
+  };
+  if (!f) return pick();
+  const items = [
+    ['Open folder', () => window.kite.openPath(f)],
+    ['Choose another folder…', pick],
+  ];
+  if (own && p && p.folder) items.push([`Use the project folder (${folderName(p.folder)})`, () => setFolder(null)]);
+  else if (!p) items.push(['No folder for this chat', () => setFolder(state.current ? null : '')]);
+  popupMenu($('folderChip'), items);
+});
 
 $('projectCrumb').addEventListener('click', () => {
   const p = projectOf(state.current);
   if (p) openProjectDialog(p.id);
 });
 $('folderBtn').addEventListener('click', () => {
-  const p = projectOf(state.current);
-  if (p && p.folder) window.kite.openPath(p.folder);
+  const f = currentFolder();
+  if (f) window.kite.openPath(f);
 });
 
 function startRename() {
@@ -422,6 +485,7 @@ function textOf(content) {
 }
 
 function modelName(id) {
+  if (id === 'imported') return 'Imported from Claude';
   const m = state.models.find((x) => id && id.startsWith(x.id));
   return m ? m.name : id || '';
 }
@@ -772,6 +836,8 @@ function renderComposerState() {
   agentBtn.title = mode === 'agent' ? 'Agent mode is on: Claude can use tools, files, skills and add-ons. Click to turn off.' : 'Turn on agent mode';
   const c = state.current;
   input.placeholder = c && c.messages.length ? 'Reply…' : mode === 'agent' ? 'What should Claude work on? Type / for skills' : 'How can I help you today?';
+  btn.title = busy ? 'Stop' : state.settings && state.settings.enterToSend === false ? 'Send (Ctrl+Enter)' : 'Send (Enter)';
+  renderFolderChip();
 }
 
 $('agentBtn').addEventListener('click', async () => {
@@ -882,7 +948,8 @@ input.addEventListener('keydown', (e) => {
       return;
     }
   }
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  const enterSends = state.settings.enterToSend !== false;
+  if (e.key === 'Enter' && !e.isComposing && (enterSends ? !e.shiftKey : e.ctrlKey || e.metaKey)) {
     e.preventDefault();
     if (!isBusy()) submit();
   }
@@ -903,7 +970,10 @@ async function submit() {
   if (!state.hasKey) return openSettings();
 
   if (!state.currentId) {
-    const c = await window.kite.createChat({ model: state.settings.model, projectId: state.draftProjectId, mode: state.draftMode });
+    const opts = { model: state.settings.model, projectId: state.draftProjectId, mode: state.draftMode };
+    if (state.draftFolder !== undefined) opts.folder = state.draftFolder || null;
+    const c = await window.kite.createChat(opts);
+    state.draftFolder = undefined;
     state.currentId = c.id;
     state.current = c;
     state.draftProjectId = null;
@@ -1152,12 +1222,50 @@ async function openProjectDialog(id) {
   $('projFolder').textContent = editingProject.folder || 'No folder chosen';
   $('projInstructions').value = editingProject.instructions || '';
   $('projMemory').value = editingProject.memory || '';
+  $('projFilesField').hidden = !!editingProject.new;
+  $('projFilesMsg').textContent = '';
+  renderProjectFiles();
   $('projDeleteBtn').hidden = !!editingProject.new;
   $('projSaveBtn').textContent = editingProject.new ? 'Create project' : 'Save';
   $('projectDialog').returnValue = '';
   $('projectDialog').showModal();
   $('projName').focus();
 }
+
+function renderProjectFiles() {
+  const list = $('projFiles');
+  list.replaceChildren();
+  const files = editingProject.knowledge || [];
+  files.forEach((f, i) => {
+    const li = el('li', 'item');
+    const main = el('div', 'item-main');
+    main.appendChild(el('div', 'item-title', f.name));
+    main.appendChild(el('div', 'item-sub', `${Math.max(1, Math.round(f.text.length / 1000))}k characters`));
+    li.appendChild(main);
+    const rm = el('button', 'link-btn danger-text', 'Remove');
+    rm.type = 'button';
+    rm.addEventListener('click', async () => {
+      const knowledge = files.filter((_, j) => j !== i);
+      editingProject = { ...(await window.kite.updateProject(editingProject.id, { knowledge })) };
+      renderProjectFiles();
+    });
+    const actions = el('div', 'item-actions');
+    actions.appendChild(rm);
+    li.appendChild(actions);
+    list.appendChild(li);
+  });
+}
+
+$('projAddFilesBtn').addEventListener('click', async () => {
+  const r = await window.kite.addProjectFiles(editingProject.id);
+  if (!r.ok) {
+    $('projFilesMsg').textContent = r.error;
+    return;
+  }
+  editingProject = { ...r.project };
+  renderProjectFiles();
+  $('projFilesMsg').textContent = r.skipped && r.skipped.length ? `Skipped (not text, or too big): ${r.skipped.join(', ')}` : '';
+});
 
 $('newProjectBtn').addEventListener('click', () => openProjectDialog(null));
 $('projFolderBtn').addEventListener('click', async () => {
@@ -1209,9 +1317,70 @@ function renderUser() {
 }
 
 function renderKeyStatus() {
-  $('keyStatus').textContent = state.hasKey ? `Saved: ${state.keyHint}` : 'No key saved yet.';
-  $('keyStatus').classList.toggle('ok', state.hasKey);
-  $('removeKeyBtn').hidden = !state.hasKey;
+  $('keyStatus').textContent = state.hasKey ? '' : 'No key saved yet. Add one below to start chatting.';
+  $('keyStatus').hidden = state.hasKey;
+  const list = $('keyList');
+  list.replaceChildren();
+  for (const k of state.keys) {
+    if (k.active) Object.assign(k, { spent: state.settings.spent, creditTotal: state.settings.creditTotal });
+    const li = el('li', `item${k.active ? ' active' : ''}`);
+    const main = el('div', 'item-main');
+    const top = el('div', 'item-title', k.label);
+    if (k.active) top.appendChild(el('span', 'badge', 'In use'));
+    main.appendChild(top);
+    main.appendChild(el('div', 'item-sub', `${k.hint} · ${money(k.spent)} of $${Number(k.creditTotal).toFixed(0)} used`));
+    li.appendChild(main);
+    const actions = el('div', 'item-actions');
+    if (!k.active) {
+      const use = el('button', 'btn small', 'Use this key');
+      use.type = 'button';
+      use.addEventListener('click', async () => applyKeyState(await window.kite.useKey(k.id), `Now using "${k.label}".`));
+      actions.appendChild(use);
+    }
+    const rename = el('button', 'link-btn', 'Rename');
+    rename.type = 'button';
+    rename.addEventListener('click', () => {
+      const inp = el('input', 'inline-edit');
+      inp.value = k.label;
+      top.replaceWith(inp);
+      inp.focus();
+      inp.select();
+      const done = async () => applyKeyState(await window.kite.updateKey(k.id, { label: inp.value }));
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          inp.blur();
+        }
+      });
+      inp.addEventListener('blur', done, { once: true });
+    });
+    actions.appendChild(rename);
+    const remove = el('button', 'link-btn danger-text', 'Remove');
+    remove.type = 'button';
+    remove.addEventListener('click', () =>
+      confirmAction(`Remove the key "${k.label}" from Kite? Your chats stay. You can add the key again later.`, 'Remove', async () =>
+        applyKeyState(await window.kite.removeKey(k.id), 'Key removed.')
+      )
+    );
+    actions.appendChild(remove);
+    li.appendChild(actions);
+    list.appendChild(li);
+  }
+  $('keyCreditInput').value = state.keys.length ? '' : state.settings.creditTotal;
+  $('creditInput').value = state.settings.creditTotal;
+  $('spentInput').value = Number(state.settings.spent).toFixed(2);
+}
+
+function applyKeyState(res, message) {
+  if (!res || !res.ok) return;
+  state.keys = res.keys;
+  state.hasKey = res.hasKey;
+  state.keyHint = res.keyHint;
+  state.settings = res.settings;
+  renderKeyStatus();
+  renderSpend();
+  renderComposerState();
+  if (message) toast(message);
 }
 
 function showTab(name) {
@@ -1219,28 +1388,42 @@ function showTab(name) {
   document.querySelectorAll('.tab-page').forEach((p) => (p.hidden = p.dataset.page !== name));
   if (name === 'skills') renderSkillList();
   if (name === 'addons') renderAddonList();
+  if (name === 'memory') loadMemory();
+  if (name === 'data') renderUpdate();
 }
 document.querySelectorAll('#settingsTabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
-function openSettings(focus, tab = 'general') {
+function renderGeneral() {
   $('nameInput').value = state.settings.name || '';
-  $('creditInput').value = state.settings.creditTotal;
-  $('spentInput').value = Number(state.settings.spent).toFixed(2);
+  $('instructionsInput').value = state.settings.customInstructions || '';
+  $('enterToSendInput').checked = state.settings.enterToSend !== false;
+  const f = state.settings.defaultFolder;
+  $('defaultFolderText').textContent = f || 'None';
+  $('defaultFolderClear').hidden = !f;
+}
+
+function openSettings(focus, tab = 'general') {
+  renderGeneral();
   $('taskLimitInput').value = state.settings.taskLimit;
   $('webSearchInput').checked = !!state.settings.webSearch;
+  $('memoryEnabledInput').checked = state.settings.memoryEnabled !== false;
+  $('memoryAutoInput').checked = state.settings.memoryAutoUpdate !== false;
+  $('autoUpdateInput').checked = state.settings.autoUpdate !== false;
   document.querySelectorAll('input[name="permission"]').forEach((r) => (r.checked = r.value === state.settings.permission));
   $('keyInput').value = '';
+  $('keyLabelInput').value = '';
   $('keyError').hidden = true;
   renderKeyStatus();
   applyTheme();
+  if (focus === 'key' || !state.hasKey) tab = 'keys';
   showTab(tab);
   $('settingsDialog').showModal();
-  if (focus === 'key' || !state.hasKey) $('keyInput').focus();
+  if (tab === 'keys' && (focus === 'key' || !state.hasKey)) $('keyInput').focus();
 }
 
 $('settingsBtn').addEventListener('click', () => openSettings());
 $('spendBtn').addEventListener('click', () => {
-  openSettings();
+  openSettings(null, 'keys');
   $('spentInput').focus();
 });
 $('addKeyBtn').addEventListener('click', () => openSettings('key'));
@@ -1250,7 +1433,9 @@ $('saveKeyBtn').addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = 'Checking…';
   $('keyError').hidden = true;
-  const res = await window.kite.setKey($('keyInput').value);
+  const info = { label: $('keyLabelInput').value };
+  if ($('keyCreditInput').value !== '') info.creditTotal = $('keyCreditInput').value;
+  const res = await window.kite.setKey($('keyInput').value, info);
   btn.disabled = false;
   btn.textContent = 'Save key';
   if (!res.ok) {
@@ -1258,25 +1443,9 @@ $('saveKeyBtn').addEventListener('click', async () => {
     $('keyError').hidden = false;
     return;
   }
-  state.hasKey = true;
-  state.keyHint = res.keyHint;
   $('keyInput').value = '';
-  renderKeyStatus();
-  renderComposerState();
-  toast('Key saved. You are ready to chat.');
-});
-$('keyInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    $('saveKeyBtn').click();
-  }
-});
-$('removeKeyBtn').addEventListener('click', async () => {
-  await window.kite.clearKey();
-  state.hasKey = false;
-  state.keyHint = null;
-  renderKeyStatus();
-  renderComposerState();
+  $('keyLabelInput').value = '';
+  applyKeyState(res, 'Key saved. You are ready to chat.');
 });
 
 document.querySelectorAll('#themeSeg button').forEach((b) =>
@@ -1285,24 +1454,154 @@ document.querySelectorAll('#themeSeg button').forEach((b) =>
     applyTheme();
   })
 );
+document.querySelectorAll('#sizeSeg button').forEach((b) =>
+  b.addEventListener('click', async () => {
+    state.settings = await window.kite.updateSettings({ textSize: b.dataset.size });
+    applyTheme();
+  })
+);
+
+$('defaultFolderBtn').addEventListener('click', async () => {
+  const folder = await window.kite.pickFolder();
+  if (!folder) return;
+  state.settings = await window.kite.updateSettings({ defaultFolder: folder });
+  renderGeneral();
+  renderFolderChip();
+});
+$('defaultFolderClear').addEventListener('click', async () => {
+  state.settings = await window.kite.updateSettings({ defaultFolder: null });
+  renderGeneral();
+  renderFolderChip();
+});
 
 async function saveSettingsFields() {
   const perm = document.querySelector('input[name="permission"]:checked');
   state.settings = await window.kite.updateSettings({
     name: $('nameInput').value.trim(),
+    customInstructions: $('instructionsInput').value,
+    enterToSend: $('enterToSendInput').checked,
     creditTotal: $('creditInput').value,
     spent: $('spentInput').value,
     taskLimit: $('taskLimitInput').value,
     webSearch: $('webSearchInput').checked,
-    ...(perm ? { permission: perm.value } : {}),
+    memoryEnabled: $('memoryEnabledInput').checked,
+    memoryAutoUpdate: $('memoryAutoInput').checked,
+    autoUpdate: $('autoUpdateInput').checked,
+    permission: perm ? perm.value : state.settings.permission,
   });
+  const active = state.keys.find((k) => k.active);
+  if (active) {
+    active.creditTotal = state.settings.creditTotal;
+    active.spent = state.settings.spent;
+  }
   renderSpend();
   renderUser();
-  if (!state.current) updateGreeting();
+  renderComposerState();
 }
-['nameInput', 'creditInput', 'spentInput', 'taskLimitInput', 'webSearchInput'].forEach((id) => $(id).addEventListener('change', saveSettingsFields));
+[
+  'nameInput',
+  'instructionsInput',
+  'enterToSendInput',
+  'creditInput',
+  'spentInput',
+  'taskLimitInput',
+  'webSearchInput',
+  'memoryEnabledInput',
+  'memoryAutoInput',
+  'autoUpdateInput',
+].forEach((id) => $(id).addEventListener('change', saveSettingsFields));
 document.querySelectorAll('input[name="permission"]').forEach((r) => r.addEventListener('change', saveSettingsFields));
 $('settingsDialog').addEventListener('close', saveSettingsFields);
+
+// ----- memory -----
+
+let memoryDirty = false;
+async function loadMemory() {
+  if (memoryDirty) return;
+  $('memoryText').value = await window.kite.getMemory();
+  $('memoryMsg').textContent = '';
+}
+$('memoryText').addEventListener('input', () => {
+  memoryDirty = true;
+  $('memoryMsg').textContent = 'Not saved yet';
+});
+$('memorySaveBtn').addEventListener('click', async () => {
+  $('memoryText').value = await window.kite.setMemory($('memoryText').value);
+  memoryDirty = false;
+  $('memoryMsg').textContent = 'Saved';
+});
+window.kite.onMemory((text) => {
+  if (!memoryDirty) $('memoryText').value = text;
+});
+
+// ----- import, backup, updates -----
+
+$('importBtn').addEventListener('click', async () => {
+  $('importMsg').textContent = 'Importing…';
+  const r = await window.kite.importData();
+  if (!r.ok) {
+    $('importMsg').textContent = r.error;
+    return;
+  }
+  if (r.canceled) {
+    $('importMsg').textContent = '';
+    return;
+  }
+  const { chats, projects, memory, skipped } = r.report;
+  const parts = [`${chats} chat${chats === 1 ? '' : 's'}`, `${projects} project${projects === 1 ? '' : 's'}`];
+  let msg = `Imported ${parts.join(' and ')}${memory ? ', and added to memory' : ''}.`;
+  if (skipped) msg += ` ${skipped} were already here, so they were skipped.`;
+  $('importMsg').textContent = msg;
+  state.chats = r.conversations;
+  state.projects = r.projects;
+  memoryDirty = false;
+  renderSidebar();
+});
+$('backupBtn').addEventListener('click', async () => {
+  const r = await window.kite.backupData();
+  if (!r.ok) toast(r.error);
+  else if (!r.canceled) toast('Backup saved.');
+});
+$('dataFolderBtn').addEventListener('click', () => window.kite.openDataFolder());
+
+function renderUpdate() {
+  const u = state.update || { status: 'idle' };
+  const texts = {
+    idle: `You have Kite ${u.current || ''}.`,
+    dev: 'Updates only work in the installed app.',
+    checking: 'Checking for a new version…',
+    none: `You have the latest version (${u.current || ''}).`,
+    downloading: `Downloading Kite ${u.version || ''}… ${u.percent ? `${u.percent}%` : ''}`,
+    ready: `Kite ${u.version || ''} is ready. Restart Kite to finish updating (it also updates the next time you close it).`,
+    error: u.error || "Couldn't check for updates.",
+  };
+  $('updateText').textContent = texts[u.status] || texts.idle;
+  $('installUpdateBtn').hidden = u.status !== 'ready';
+  $('checkUpdateBtn').disabled = ['checking', 'downloading'].includes(u.status);
+  $('updateBanner').hidden = u.status !== 'ready';
+  $('updateBannerText').textContent = `Kite ${u.version || ''} is ready.`;
+  $('updateTokenMsg').textContent = state.hasUpdateToken ? 'A token is saved.' : '';
+}
+window.kite.onUpdate((u) => {
+  state.update = u;
+  renderUpdate();
+});
+$('checkUpdateBtn').addEventListener('click', async () => {
+  state.update = await window.kite.checkUpdate();
+  renderUpdate();
+});
+const installUpdate = () => window.kite.installUpdate();
+$('installUpdateBtn').addEventListener('click', installUpdate);
+$('updateBanner').addEventListener('click', installUpdate);
+$('updateTokenBtn').addEventListener('click', async () => {
+  state.hasUpdateToken = await window.kite.setUpdateToken($('updateTokenInput').value);
+  $('updateTokenInput').value = '';
+  renderUpdate();
+  if (state.hasUpdateToken) {
+    state.update = await window.kite.checkUpdate();
+    renderUpdate();
+  }
+});
 
 // ----- skills -----
 
@@ -1484,6 +1783,9 @@ document.addEventListener('keydown', (e) => {
   state.settings = init.settings;
   state.hasKey = init.hasKey;
   state.keyHint = init.keyHint;
+  state.keys = init.keys;
+  state.update = init.update;
+  state.hasUpdateToken = init.hasUpdateToken;
   state.models = init.models;
   state.efforts = init.efforts;
   state.chats = init.conversations;
@@ -1495,6 +1797,7 @@ document.addEventListener('keydown', (e) => {
   renderSpend();
   renderUser();
   renderAll();
+  renderUpdate();
   if (!state.hasKey) openSettings('key');
   else input.focus();
 })();

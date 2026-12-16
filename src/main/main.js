@@ -8,6 +8,9 @@ const claude = require('./claude');
 const { runTask, TaskStopped } = require('./agent');
 const { Skills } = require('./skills');
 const { McpManager } = require('./mcp');
+const { importFile, writeBackup } = require('./importer');
+const { Updater } = require('./updater');
+const fs = require('fs');
 
 // Only for automated testing: point the app at a fake API and a temp folder.
 const BASE_URL = process.env.KITE_BASE_URL || undefined;
@@ -16,6 +19,7 @@ if (process.env.KITE_DATA_DIR) app.setPath('userData', process.env.KITE_DATA_DIR
 let store;
 let skills;
 let mcp;
+let updater;
 let win;
 const running = new Map(); // conversationId -> AbortController
 
@@ -38,6 +42,7 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', applyTextSize);
 
   // Links in answers open in the normal web browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -50,6 +55,11 @@ function createWindow() {
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     }
   });
+}
+
+const TEXT_SIZES = { small: 0.9, normal: 1, large: 1.15 };
+function applyTextSize() {
+  if (win && !win.isDestroyed()) win.webContents.setZoomFactor(TEXT_SIZES[store.getSettings().textSize] || 1);
 }
 
 function send(channel, payload) {
@@ -83,6 +93,27 @@ function projectFor(convo) {
   return convo.projectId ? store.getProject(convo.projectId) : null;
 }
 
+// The folder a chat works in: its own, or else its project's.
+function folderFor(convo, project) {
+  return convo.folder || (project && project.folder) || null;
+}
+
+// If agent mode or the folder changed since the chat started, tell Claude in
+// the new message (the start of the chat stays as it was, so it stays cached).
+function changeNote(convo, folder) {
+  if (!convo.system || convo.mode !== 'agent') return null;
+  const notes = [];
+  if (convo.systemMode && convo.systemMode !== 'agent') {
+    notes.push('Agent mode is now on: you can use tools (files, web search, skills, add-ons) to get things done. Look before you change things, and summarise what you did at the end.');
+    convo.systemMode = 'agent';
+  }
+  if ((convo.systemFolder || null) !== folder) {
+    notes.push(folder ? `The working folder is now ${folder}. File tools and commands work inside it; paths are relative to it.` : 'This chat no longer has a working folder, so file tools are off.');
+    convo.systemFolder = folder;
+  }
+  return notes.length ? { type: 'text', text: `(Note from Kite: ${notes.join(' ')})` } : null;
+}
+
 // Slash commands: "/ponytail-review ..." loads that skill for this message.
 function skillPrefix(text) {
   const m = /^\/([a-z0-9_-]+)\b\s*/i.exec(text || '');
@@ -109,6 +140,10 @@ async function runConversation(conversationId, { text, attachments, model, effor
   const content = userContent(text, attachments);
   const sp = convo.mode === 'agent' ? skillPrefix(text) : null;
   if (sp) content.unshift(sp);
+  const project = projectFor(convo);
+  const folder = folderFor(convo, project);
+  const note = changeNote(convo, folder);
+  if (note) content.unshift(note);
   convo.messages.push({ role: 'user', content, attachments: (attachments || []).map((a) => ({ name: a.name, kind: a.kind })), text, at: Date.now() });
   convo.model = modelId;
   convo.updatedAt = Date.now();
@@ -131,7 +166,6 @@ async function runConversation(conversationId, { text, attachments, model, effor
   };
 
   try {
-    const project = projectFor(convo);
     const result = await runTask({
       apiKey,
       baseURL: BASE_URL,
@@ -146,6 +180,17 @@ async function runConversation(conversationId, { text, attachments, model, effor
       permission: settings.permission,
       taskLimit: settings.taskLimit,
       webSearch: settings.webSearch,
+      folder: convo.mode === 'agent' ? folder : null,
+      customInstructions: settings.customInstructions,
+      memory: {
+        enabled: settings.memoryEnabled,
+        writable: settings.memoryAutoUpdate,
+        read: async () => store.getMemory(),
+        write: async (t) => {
+          store.setMemory(t);
+          send('memory:changed', store.getMemory());
+        },
+      },
       signal: ctl.signal,
       onEvent: emit,
       save,
@@ -254,6 +299,9 @@ function registerIpc() {
     settings: store.getSettings(),
     hasKey: store.hasKey(),
     keyHint: store.keyHint(),
+    keys: store.listKeys(),
+    update: updater.state,
+    hasUpdateToken: !!store.getSecret('github-token'),
     models: MODELS.map(({ id, name, blurb }) => ({ id, name, blurb })),
     efforts: EFFORTS,
     conversations: store.listConversations(),
@@ -263,9 +311,17 @@ function registerIpc() {
     version: app.getVersion(),
   }));
 
-  ipcMain.handle('settings:update', (_e, patch) => store.updateSettings(patch || {}));
+  ipcMain.handle('settings:update', (_e, patch) => {
+    const before = store.getSettings();
+    const next = store.updateSettings(patch || {});
+    if (before.autoUpdate !== next.autoUpdate) next.autoUpdate ? updater.start() : updater.stop();
+    if (before.textSize !== next.textSize) applyTextSize();
+    return next;
+  });
 
-  ipcMain.handle('key:set', async (_e, key) => {
+  // API keys: several can be saved; one is in use.
+  const keyState = () => ({ ok: true, keys: store.listKeys(), hasKey: store.hasKey(), keyHint: store.keyHint(), settings: store.getSettings() });
+  ipcMain.handle('key:set', async (_e, key, info = {}) => {
     const trimmed = String(key || '').trim();
     if (!trimmed) return { ok: false, error: 'Paste your API key first.' };
     try {
@@ -274,24 +330,77 @@ function registerIpc() {
       return { ok: false, error: claude.friendlyError(err) };
     }
     try {
-      store.setKey(trimmed);
+      store.addKey(trimmed, info);
     } catch (err) {
       return { ok: false, error: `The key works, but could not be saved: ${err.message}` };
     }
-    return { ok: true, keyHint: store.keyHint() };
+    return keyState();
   });
-
   ipcMain.handle('key:clear', () => {
     store.clearKey();
-    return { ok: true };
+    return keyState();
+  });
+  ipcMain.handle('keys:use', (_e, id) => {
+    store.setActiveKey(id);
+    return keyState();
+  });
+  ipcMain.handle('keys:remove', (_e, id) => {
+    store.removeKey(id);
+    return keyState();
+  });
+  ipcMain.handle('keys:update', (_e, id, patch) => {
+    store.updateKeyInfo(id, patch || {});
+    return keyState();
+  });
+
+  // Memory shared by every chat
+  ipcMain.handle('memory:get', () => store.getMemory());
+  ipcMain.handle('memory:set', (_e, text) => store.setMemory(text));
+
+  // Import from a Claude account export or a Kite backup; back up Kite.
+  ipcMain.handle('data:import', async () =>
+    wrap(async () => {
+      const r = await dialog.showOpenDialog(win, {
+        title: 'Choose your Claude export (.zip) or a Kite backup',
+        properties: ['openFile'],
+        filters: [{ name: 'Claude export or Kite backup', extensions: ['zip', 'json'] }],
+      });
+      if (r.canceled) return { canceled: true };
+      const report = importFile(r.filePaths[0], store);
+      send('chats:changed', {});
+      send('memory:changed', store.getMemory());
+      return { report, conversations: store.listConversations(), projects: store.listProjects() };
+    })
+  );
+  ipcMain.handle('data:backup', async () =>
+    wrap(async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      const r = await dialog.showSaveDialog(win, { title: 'Save a backup of your chats', defaultPath: `Kite backup ${day}.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] });
+      if (r.canceled || !r.filePath) return { canceled: true };
+      writeBackup(store, r.filePath, app.getVersion());
+      return { file: r.filePath };
+    })
+  );
+  ipcMain.handle('data:openFolder', () => shell.openPath(app.getPath('userData')));
+
+  // Updates
+  ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:install', () => updater.install());
+  ipcMain.handle('update:setToken', (_e, token) => {
+    store.setSecret('github-token', token);
+    return !!store.getSecret('github-token');
   });
 
   // Chats and threads
   ipcMain.handle('chats:list', () => store.listConversations());
   ipcMain.handle('chats:get', (_e, id) => store.getConversation(id));
-  ipcMain.handle('chats:create', (_e, opts = {}) =>
-    store.createConversation({ model: opts.model || store.getSettings().model, projectId: opts.projectId || null, role: opts.projectId ? 'thread' : 'chat', mode: opts.mode || 'chat' })
-  );
+  ipcMain.handle('chats:create', (_e, opts = {}) => {
+    const settings = store.getSettings();
+    // New chats outside a project start in the default folder, if one is set.
+    const folder = opts.folder !== undefined ? opts.folder : opts.projectId ? null : settings.defaultFolder;
+    return store.createConversation({ model: opts.model || settings.model, projectId: opts.projectId || null, role: opts.projectId ? 'thread' : 'chat', mode: opts.mode || 'chat', folder });
+  });
+  ipcMain.handle('chats:setFolder', (_e, id, folder) => store.setConversationFolder(id, folder || null));
   ipcMain.handle('chats:setMode', (_e, id, mode) => {
     const c = store.getConversation(id);
     if (!c || running.has(id)) return c;
@@ -349,6 +458,26 @@ function registerIpc() {
     return r.canceled ? null : r.filePaths[0];
   });
   ipcMain.handle('shell:openPath', (_e, p) => (p ? shell.openPath(p) : null));
+  // Project files: text documents every chat in the project reads.
+  ipcMain.handle('projects:addFiles', async (_e, id) =>
+    wrap(async () => {
+      const p = store.getProject(id);
+      if (!p) throw new Error('That project no longer exists.');
+      const r = await dialog.showOpenDialog(win, { title: 'Add files to the project', properties: ['openFile', 'multiSelections'] });
+      if (r.canceled) return { project: p };
+      const knowledge = [...(p.knowledge || [])];
+      const skipped = [];
+      for (const f of r.filePaths) {
+        const buf = fs.readFileSync(f);
+        if (buf.length > 2_000_000 || buf.subarray(0, 8000).includes(0)) {
+          skipped.push(path.basename(f));
+          continue;
+        }
+        knowledge.push({ name: path.basename(f), text: buf.toString('utf8') });
+      }
+      return { project: store.updateProject(id, { knowledge }), skipped };
+    })
+  );
 
   // Skills
   ipcMain.handle('skills:list', () => skills.list());
@@ -426,8 +555,10 @@ if (!app.requestSingleInstanceLock()) {
     store = new Store(app.getPath('userData'), safeStorage);
     skills = new Skills(path.join(app.getPath('userData'), 'skills'));
     mcp = new McpManager(path.join(app.getPath('userData'), 'addons.json'));
+    updater = new Updater({ app, send, getToken: () => store.getSecret('github-token') });
     registerIpc();
     createWindow();
+    if (store.getSettings().autoUpdate) updater.start();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

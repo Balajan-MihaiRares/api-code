@@ -18,13 +18,32 @@ const MAX_PAUSES = 8;
 
 // ---------- system prompt (frozen per conversation on its first message) ----------
 
-function buildSystemPrompt({ mode, project, skills, alwaysOn, now = new Date(), role }) {
+function buildSystemPrompt({ mode, project, skills, alwaysOn, now = new Date(), role, folder, memory, customInstructions }) {
   const parts = [];
   parts.push(
     'You are Claude, working inside Kite, a private desktop app. The people using you are not programmers, ' +
       'so explain things in plain words unless they ask for detail. Use Markdown when it helps.'
   );
   parts.push(`Today is ${now.toDateString()}. The computer runs ${process.platform === 'win32' ? 'Windows' : process.platform}.`);
+  if (customInstructions && customInstructions.trim()) {
+    parts.push(`<about_the_user>\nWhat the person wants you to know about them and how to answer:\n${customInstructions.trim()}\n</about_the_user>`);
+  }
+  if (memory && memory.enabled) {
+    const lines = [
+      '<memory>',
+      'Your memory: notes about the person and their work, kept on this computer and shared by all their chats and projects. As of when this chat started:',
+      (memory.text || '').trim() || '(empty)',
+    ];
+    if (memory.writable) {
+      lines.push(
+        'When you learn something lasting that would help in later chats (who they are, what they are working on, preferences, decisions), ' +
+          'save it with remember, briefly and without asking. Do not save passwords, keys or one-off details. ' +
+          'Use read_memory for the latest version and update_memory to tidy it or remove things that are no longer true.'
+      );
+    } else lines.push('You can read the latest version with read_memory. You cannot change it.');
+    lines.push('</memory>');
+    parts.push(lines.join('\n'));
+  }
   if (mode === 'agent') {
     parts.push(
       [
@@ -38,15 +57,25 @@ function buildSystemPrompt({ mode, project, skills, alwaysOn, now = new Date(), 
   }
   if (project) {
     parts.push(`<project name="${project.name}">`);
-    if (project.folder) parts.push(`Project folder on this computer: ${project.folder}. File tools work inside this folder; paths are relative to it.`);
-    else parts.push('This project has no folder yet, so file tools are not available.');
     if (project.instructions && project.instructions.trim()) parts.push(`Project instructions from the user:\n${project.instructions.trim()}`);
     parts.push(
       `Project memory (notes kept between chats in this project, as of when this chat started):\n${(project.memory || '').trim() || '(empty)'}\n` +
         'Use read_project_memory for the latest version. When you learn something that later chats in this project should know ' +
         '(a decision, a preference, where things are), save it with update_project_memory. Keep the memory short and organised.'
     );
+    const files = Array.isArray(project.knowledge) ? project.knowledge : [];
+    if (files.length) {
+      parts.push(
+        '<project_files>\n' +
+          files.map((f) => `<file name="${String(f.name).replace(/"/g, "'")}">\n${f.text}\n</file>`).join('\n') +
+          '\n</project_files>'
+      );
+    }
     parts.push('</project>');
+  }
+  if (mode === 'agent') {
+    if (folder) parts.push(`Working folder on this computer: ${folder}. File tools and commands work inside this folder; paths are relative to it.`);
+    else parts.push('No working folder is set for this chat, so file tools are not available. If the person wants you to work with files, ask them to choose a folder with the folder button at the top.');
   }
   if (role === 'coordinator') {
     parts.push(
@@ -86,6 +115,24 @@ const PROJECT_TOOLS = [
   },
 ];
 
+const MEMORY_READ = {
+  name: 'read_memory',
+  description: 'Read your memory: notes about the person and their work, shared by all their chats and projects.',
+  input_schema: { type: 'object', properties: {}, required: [] },
+};
+const MEMORY_WRITE = [
+  {
+    name: 'remember',
+    description: 'Add a short note to your memory so later chats know it. One fact or preference per note.',
+    input_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
+  },
+  {
+    name: 'update_memory',
+    description: 'Replace your whole memory with new text, to tidy it or remove things that are no longer true. Read it first and keep what is still true.',
+    input_schema: { type: 'object', properties: { content: { type: 'string' } }, required: ['content'] },
+  },
+];
+
 const SKILL_TOOLS = [
   {
     name: 'load_skill',
@@ -108,7 +155,7 @@ const WEB_TOOLS = [
 function describeTool(name, input = {}) {
   switch (name) {
     case 'list_files':
-      return `Looking at files in ${input.path || 'the project folder'}`;
+      return `Looking at files in ${!input.path || input.path === '.' ? 'the folder' : input.path}`;
     case 'read_file':
       return `Reading ${input.path}`;
     case 'search_files':
@@ -119,6 +166,12 @@ function describeTool(name, input = {}) {
       return `Editing ${input.path}`;
     case 'run_command':
       return `Running a command`;
+    case 'read_memory':
+      return 'Reading memory';
+    case 'remember':
+      return 'Saving to memory';
+    case 'update_memory':
+      return 'Updating memory';
     case 'read_project_memory':
       return 'Reading project memory';
     case 'update_project_memory':
@@ -164,6 +217,9 @@ async function runTask(opts) {
     addSpend,
     readMemory,
     writeMemory,
+    folder, // the folder file tools work in, or null
+    memory, // { enabled, writable, read(), write(text) } shared by all chats
+    customInstructions,
   } = opts;
 
   const client = new Anthropic({ apiKey, baseURL, maxRetries: 2 });
@@ -173,8 +229,12 @@ async function runTask(opts) {
   let tools = [];
   let mcpMap = new Map();
   const skillList = skills ? skills.list().filter((s) => s.enabled) : [];
+  if (memory && memory.enabled) {
+    tools.push(MEMORY_READ);
+    if (memory.writable) tools.push(...MEMORY_WRITE);
+  }
   if (agent) {
-    if (project && project.folder) tools.push(...FILE_TOOLS);
+    if (folder) tools.push(...FILE_TOOLS);
     if (project) tools.push(...PROJECT_TOOLS);
     if (skillList.length) tools.push(...SKILL_TOOLS);
     if (extraTools) tools.push(...extraTools.defs);
@@ -189,7 +249,19 @@ async function runTask(opts) {
 
   if (!convo.system) {
     const alwaysOn = agent && skills ? skillList.filter((s) => s.alwaysOn).map((s) => skills.load(s.name)).filter(Boolean) : [];
-    convo.system = buildSystemPrompt({ mode, project, skills: agent ? skillList : [], alwaysOn, role: convo.role });
+    const memText = memory && memory.enabled ? await memory.read() : '';
+    convo.system = buildSystemPrompt({
+      mode,
+      project,
+      skills: agent ? skillList : [],
+      alwaysOn,
+      role: convo.role,
+      folder,
+      memory: memory && { enabled: memory.enabled, writable: memory.writable, text: memText },
+      customInstructions,
+    });
+    convo.systemFolder = folder || null;
+    convo.systemMode = mode;
     save(convo);
   }
 
@@ -326,8 +398,19 @@ async function runTask(opts) {
       return { content: r.content, is_error: r.isError };
     }
     if (FILE_TOOLS.some((t) => t.name === name)) {
-      const r = await runFileTool(project && project.folder, name, input, signal);
+      const r = await runFileTool(folder, name, input, signal);
       return typeof r === 'string' ? { content: r } : { is_error: true, content: r.error };
+    }
+    if (name === 'read_memory') return { content: (await memory.read()) || '(empty)' };
+    if (name === 'remember') {
+      const note = String(input.note).trim().slice(0, 1000);
+      const current = (await memory.read()) || '';
+      if (note && !current.includes(note)) await memory.write(`${current.trim()}\n- ${note}`.trim());
+      return { content: 'Saved to memory.' };
+    }
+    if (name === 'update_memory') {
+      await memory.write(String(input.content));
+      return { content: 'Memory updated.' };
     }
     if (name === 'read_project_memory') return { content: (await readMemory()) || '(empty)' };
     if (name === 'update_project_memory') {

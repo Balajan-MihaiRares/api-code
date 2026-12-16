@@ -12,11 +12,26 @@ contextBridge.exposeInMainWorld('kite', {
   updateSettings: call('settings:update'),
   setKey: call('key:set'),
   clearKey: call('key:clear'),
+  useKey: call('keys:use'),
+  removeKey: call('keys:remove'),
+  updateKey: call('keys:update'),
+
+  getMemory: call('memory:get'),
+  setMemory: call('memory:set'),
+
+  importData: call('data:import'),
+  backupData: call('data:backup'),
+  openDataFolder: call('data:openFolder'),
+
+  checkUpdate: call('update:check'),
+  installUpdate: call('update:install'),
+  setUpdateToken: call('update:setToken'),
 
   listChats: call('chats:list'),
   getChat: call('chats:get'),
   createChat: call('chats:create'),
   setChatMode: call('chats:setMode'),
+  setChatFolder: call('chats:setFolder'),
   renameChat: call('chats:rename'),
   starChat: call('chats:star'),
   deleteChat: call('chats:delete'),
@@ -30,6 +45,7 @@ contextBridge.exposeInMainWorld('kite', {
   createProject: call('projects:create'),
   updateProject: call('projects:update'),
   deleteProject: call('projects:delete'),
+  addProjectFiles: call('projects:addFiles'),
   projectChat: call('projects:coordinator'),
   pickFolder: call('dialog:pickFolder'),
   openPath: call('shell:openPath'),
@@ -54,4 +70,6 @@ contextBridge.exposeInMainWorld('kite', {
   onRenamed: on('chats:renamed'),
   onChatsChanged: on('chats:changed'),
   onSettings: on('settings:changed'),
+  onMemory: on('memory:changed'),
+  onUpdate: on('update:status'),
 });
