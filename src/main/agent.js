@@ -220,6 +220,7 @@ async function runTask(opts) {
     folder, // the folder file tools work in, or null
     memory, // { enabled, writable, read(), write(text) } shared by all chats
     customInstructions,
+    compat, // key from another provider: only long-standing API options
   } = opts;
 
   const client = new Anthropic({ apiKey, baseURL, maxRetries: 2 });
@@ -243,7 +244,7 @@ async function runTask(opts) {
       mcpMap = r.map;
       tools.push(...r.defs);
     }
-    if (webSearch) tools.push(...WEB_TOOLS);
+    if (webSearch && !compat) tools.push(...WEB_TOOLS);
   }
   const toolByName = new Map(tools.filter((t) => t.input_schema).map((t) => [t.name, t]));
 
@@ -283,7 +284,7 @@ async function runTask(opts) {
     if (signal.aborted) throw new TaskStopped();
 
     const container = convo.container && Date.parse(convo.container.expires_at) > Date.now() + 60_000 ? convo.container.id : undefined;
-    const params = buildRequest({ model, effort, system: convo.system, messages: buildMessages(convo.messages), tools, container });
+    const params = buildRequest({ model, effort, system: convo.system, messages: buildMessages(convo.messages), tools, container: compat ? undefined : container, compat });
     onEvent({ type: 'step_start' });
 
     let message;

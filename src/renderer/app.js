@@ -849,8 +849,27 @@ $('agentBtn').addEventListener('click', async () => {
   renderComposerState();
 });
 
+// The models to offer: Kite's own, or, for a key from another provider that
+// lists its models, the Claude models it offers.
+function pickerModels() {
+  const k = state.keys.find((x) => x.active);
+  if (!k || !k.baseURL || !k.models || !k.models.length) return state.models;
+  const known = state.models.filter((m) => k.models.includes(m.id));
+  const extra = k.models
+    .filter((id) => !state.models.some((m) => m.id === id) && /claude/i.test(id))
+    .map((id) => ({ id, name: id, blurb: "From your key's provider" }));
+  const list = [...known, ...extra];
+  return list.length ? list : state.models;
+}
+
 function renderPickers() {
-  const model = state.models.find((m) => m.id === state.settings.model) || state.models[0];
+  const models = pickerModels();
+  let model = models.find((m) => m.id === state.settings.model);
+  if (!model) {
+    model = models[0];
+    state.settings.model = model.id;
+    window.kite.updateSettings({ model: model.id }).then((st) => (state.settings = st));
+  }
   $('modelBtn').textContent = model.name;
   const effort = state.efforts.find((e) => e.id === state.settings.effort) || state.efforts[1];
   $('effortBtn').textContent = effort.name;
@@ -871,7 +890,7 @@ function renderPickers() {
       menu.appendChild(b);
     }
   };
-  fillMenu($('modelMenu'), state.models, model.id, async (id) => {
+  fillMenu($('modelMenu'), models, model.id, async (id) => {
     state.settings = await window.kite.updateSettings({ model: id });
     renderPickers();
   });
@@ -1329,6 +1348,7 @@ function renderKeyStatus() {
     if (k.active) top.appendChild(el('span', 'badge', 'In use'));
     main.appendChild(top);
     main.appendChild(el('div', 'item-sub', `${k.hint} · ${money(k.spent)} of $${Number(k.creditTotal).toFixed(0)} used`));
+    if (k.baseURL) main.appendChild(el('div', 'item-sub', `Through ${k.baseURL}${k.models ? ` · ${k.models.filter((m) => /claude/i.test(m)).length} Claude models` : ''}`));
     li.appendChild(main);
     const actions = el('div', 'item-actions');
     if (!k.active) {
@@ -1379,6 +1399,7 @@ function applyKeyState(res, message) {
   state.settings = res.settings;
   renderKeyStatus();
   renderSpend();
+  renderPickers();
   renderComposerState();
   if (message) toast(message);
 }
@@ -1412,6 +1433,7 @@ function openSettings(focus, tab = 'general') {
   document.querySelectorAll('input[name="permission"]').forEach((r) => (r.checked = r.value === state.settings.permission));
   $('keyInput').value = '';
   $('keyLabelInput').value = '';
+  $('keyBaseInput').value = '';
   $('keyError').hidden = true;
   renderKeyStatus();
   applyTheme();
@@ -1433,7 +1455,7 @@ $('saveKeyBtn').addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = 'Checking…';
   $('keyError').hidden = true;
-  const info = { label: $('keyLabelInput').value };
+  const info = { label: $('keyLabelInput').value, baseURL: $('keyBaseInput').value };
   if ($('keyCreditInput').value !== '') info.creditTotal = $('keyCreditInput').value;
   const res = await window.kite.setKey($('keyInput').value, info);
   btn.disabled = false;
@@ -1445,6 +1467,8 @@ $('saveKeyBtn').addEventListener('click', async () => {
   }
   $('keyInput').value = '';
   $('keyLabelInput').value = '';
+  $('keyBaseInput').value = '';
+  $('keyMore').open = false;
   applyKeyState(res, 'Key saved. You are ready to chat.');
 });
 

@@ -30,6 +30,13 @@ When one is ready, a box in the bottom left says **Restart to update**
    Give the key a name, type how many dollars of credit it has (for example
    100), paste the key and click **Save key**. Kite checks it first.
 
+**Got your key from another website** (one that sells Claude access, so the
+key doesn't start with `sk-ant-`)? Click **Key from a website other than
+Anthropic?** and paste the address that website gives for the **Anthropic
+format** (for Claude Code), for example `https://api.venusapi.dev`. Don't use
+the "OpenAI-compatible" address. Kite then offers the models that website has.
+Web search isn't available with these keys.
+
 Keep the key private: anyone who has it can spend the credit.
 
 You can save more than one key (for example a new one when the credit runs

@@ -51,3 +51,20 @@ test('buildMessages strips app-only fields', () => {
     { role: 'assistant', content: [{ type: 'text', text: 'yo' }] },
   ]);
 });
+
+test('keys from another provider get requests with only long-standing options', () => {
+  const { buildCompatRequest, buildRequest } = require('../src/main/claude');
+  const tools = [{ name: 'write_file', eager_input_streaming: true, input_schema: { type: 'object' } }, { type: 'web_search_20260318', name: 'web_search' }];
+  const p = buildRequest({ model: 'claude-opus-5-5', effort: 'high', system: 'Hi', messages: [{ role: 'user', content: 'x' }], tools, compat: true });
+  assert.strictEqual(p.betas, undefined);
+  assert.strictEqual(p.fallbacks, undefined);
+  assert.strictEqual(p.cache_control, undefined);
+  assert.deepStrictEqual(p.thinking, { type: 'adaptive', display: 'summarized' });
+  assert.deepStrictEqual(p.output_config, { effort: 'high' });
+  assert.deepStrictEqual(p.tools, [{ name: 'write_file', input_schema: { type: 'object' } }]);
+  assert.strictEqual(p.system[0].cache_control.type, 'ephemeral');
+  const old = buildCompatRequest({ model: 'claude-sonnet-4-5', system: 'Hi', messages: [] });
+  assert.strictEqual(old.model, 'claude-sonnet-4-5');
+  assert.strictEqual(old.thinking, undefined);
+  assert.strictEqual(old.output_config, undefined);
+});

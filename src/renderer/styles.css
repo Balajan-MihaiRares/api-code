@@ -442,3 +442,4 @@ details.more[open] summary { margin-bottom: 6px; }
 .update-banner b { color: var(--accent); }
 .update-banner:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .msg .imported-tag { font-size: 11.5px; color: var(--text-faint); }
+#keyBaseInput { width: 100%; box-sizing: border-box; }

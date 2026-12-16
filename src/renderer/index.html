@@ -214,9 +214,14 @@
             <input id="keyCreditInput" type="number" min="0" step="1" class="num" title="Credit on this key ($)" placeholder="$ credit" />
           </div>
           <div class="row">
-            <input id="keyInput" type="password" placeholder="Paste the key (starts with sk-ant-)" autocomplete="off" spellcheck="false" />
+            <input id="keyInput" type="password" placeholder="Paste the key" autocomplete="off" spellcheck="false" />
             <button type="button" class="btn primary" id="saveKeyBtn">Save key</button>
           </div>
+          <details class="more" id="keyMore">
+            <summary>Key from a website other than Anthropic?</summary>
+            <p class="help">Keys from Anthropic's Claude Console start with <code>sk-ant-</code> and need nothing else. If you got your key from another website that sells Claude access, paste the API address it gives for the <b>Anthropic format</b> (the one for Claude Code), not the OpenAI one.</p>
+            <input id="keyBaseInput" type="text" placeholder="API address, e.g. https://api.example.com" autocomplete="off" spellcheck="false" />
+          </details>
           <p class="error" id="keyError" hidden></p>
         </section>
         <section class="field">
