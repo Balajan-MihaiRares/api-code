@@ -7,6 +7,11 @@ left, the conversation in the middle, and a model picker next to the message box
 Each person installs their own copy. Chats, settings and the key stay on that
 computer and are never shared.
 
+## Install
+
+Download **Kite-Setup-x.y.z.exe** (see "Building the installer" below), double-click it, and follow
+[the one-page setup guide](docs/SETUP-GUIDE.md). No programming or command line needed.
+
 ## What it does
 
 - **Chat with Claude** with answers that appear as they are written, with
@@ -58,9 +63,9 @@ change topic.
 
 ## Coming next
 
-1. **Agent mode**: let Claude work with files in a folder you choose and search
-   the web, showing every step, with a Stop button.
-2. **Windows installer** with a desktop icon, plus a one-page setup guide.
+**Agent mode**: let Claude work with files in a folder you choose and search the web,
+showing every step, with a Stop button. It will also load skills (Superpowers, Ponytail,
+the Roblox dev skill) and connect to add-ons on your PC such as Roblox Studio and Blender.
 
 ---
 
@@ -82,6 +87,17 @@ Layout:
 - `src/preload.js` is the narrow bridge the window is allowed to use. The
   window never sees the API key.
 - `src/renderer/` is the window itself (plain HTML, CSS and JavaScript).
+
+### Building the installer
+
+GitHub builds the Windows installer automatically on every push and pull request
+(see `.github/workflows/build-windows.yml`). To download it: open the repository on
+GitHub, go to **Actions → Build Windows installer**, click the latest green run, and
+download **Kite-Setup** under *Artifacts* (it's a zip with the .exe inside).
+Pushing a tag such as `v0.1.0` also attaches the .exe to a GitHub Release.
+
+On a Windows computer you can build it yourself with `npm run dist`; the installer
+lands in `dist/`.
 
 For testing, `KITE_BASE_URL` points the app at a different API address and
 `KITE_DATA_DIR` at a different data folder.
