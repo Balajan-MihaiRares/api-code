@@ -67,7 +67,8 @@ function buildMessages(storedMessages) {
   return out;
 }
 
-function buildRequest({ model, effort, system, messages, tools, container }) {
+function buildRequest({ model, effort, system, messages, tools, container, compat }) {
+  if (compat) return buildCompatRequest({ model, effort, system, messages, tools });
   const modelInfo = findModel(model) || findModel(DEFAULT_MODEL);
   const betas = ['thinking-binding-controls-2026-08-01'];
   const params = {
@@ -97,6 +98,28 @@ function buildRequest({ model, effort, system, messages, tools, container }) {
     params.fallbacks = 'default';
   }
   params.betas = betas;
+  return params;
+}
+
+// For keys from another provider (a custom API address). Such services pass
+// requests on to Claude but often don't know the newest options, so this
+// sends only long-standing ones: no beta features, no server-side tools.
+function buildCompatRequest({ model, effort, system, messages, tools }) {
+  const known = findModel(model);
+  const params = {
+    model: known ? known.id : model || DEFAULT_MODEL,
+    max_tokens: 32000,
+    system: [{ type: 'text', text: system || SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    messages,
+  };
+  // Current models think adaptively; older ones the service may offer don't
+  // take these options, so leave them out there.
+  if (known) {
+    params.thinking = { type: 'adaptive', display: 'summarized' };
+    params.output_config = { effort: effort || DEFAULT_EFFORT };
+  }
+  const clientTools = (tools || []).filter((t) => t.input_schema).map(({ eager_input_streaming, ...t }) => t);
+  if (clientTools.length) params.tools = clientTools;
   return params;
 }
 
@@ -165,19 +188,24 @@ async function streamReply({ apiKey, baseURL, model, effort, system, storedMessa
 }
 
 // Check a key by asking for the model list: free, and fails fast on a bad key.
+// Checks the key; returns the model ids it can use when the service lists them.
 async function testKey({ apiKey, baseURL }) {
   const client = new Anthropic({ apiKey, baseURL, maxRetries: 1 });
-  await client.models.list({ limit: 1 });
-  return true;
+  const page = await client.models.list({ limit: 100 });
+  const ids = [];
+  for (const m of page.data || []) if (m && typeof m.id === 'string') ids.push(m.id);
+  return ids;
 }
 
 // Ask a cheap model for a short title for a new conversation.
-async function makeTitle({ apiKey, baseURL, firstMessage }) {
+// `model` is set for keys from another provider, which may not offer Haiku.
+async function makeTitle({ apiKey, baseURL, firstMessage, model }) {
   const client = new Anthropic({ apiKey, baseURL, maxRetries: 1 });
+  const titleModel = model || 'claude-haiku-5-5';
   const message = await client.messages.create({
-    model: 'claude-haiku-5-5',
-    max_tokens: 60,
-    output_config: { effort: 'low' },
+    model: titleModel,
+    max_tokens: model ? 400 : 60,
+    ...(findModel(titleModel) ? { output_config: { effort: 'low' } } : {}),
     system: 'Write a short title (2 to 6 words) for a chat that starts with the user message below. Reply with the title only, no quotes or punctuation at the end.',
     messages: [{ role: 'user', content: firstMessage.slice(0, 2000) }],
   });
@@ -188,4 +216,4 @@ async function makeTitle({ apiKey, baseURL, firstMessage }) {
   };
 }
 
-module.exports = { streamReply, testKey, makeTitle, friendlyError, buildRequest, buildMessages, contentForReplay, SYSTEM_PROMPT };
+module.exports = { streamReply, testKey, makeTitle, friendlyError, buildRequest, buildCompatRequest, buildMessages, contentForReplay, SYSTEM_PROMPT };

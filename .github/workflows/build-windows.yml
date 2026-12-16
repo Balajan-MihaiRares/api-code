@@ -55,6 +55,15 @@ jobs:
       - name: Build the installer
         if: steps.version.outputs.publish != 'true'
         run: npm run dist
+      # Make the release (and its tag) first, so the build only has to upload
+      # its files to it. Letting the build create it can fail when its uploads
+      # race each other.
+      - name: Create the release
+        if: steps.version.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ steps.version.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Kite ${{ steps.version.outputs.tag }}" --notes "Install Kite-Setup-*.exe below. Kite already on your computer updates itself."
       - name: Build and publish the new version
         if: steps.version.outputs.publish == 'true'
         run: npm run release

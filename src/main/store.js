@@ -194,12 +194,13 @@ class Store {
     return this._keyEntries().map((k) => ({ ...k, active: !!active && k.id === active.id }));
   }
 
-  addKey(key, { label, creditTotal = 100, spent = 0 } = {}) {
+  addKey(key, { label, creditTotal = 100, spent = 0, baseURL = null, models = null } = {}) {
     const trimmed = String(key || '').trim();
     if (!trimmed) throw new Error('Paste your API key first.');
     const list = this._keyEntries();
     const existing = list.find((k) => k.hint === hintOf(trimmed) && this._secretOf(k.id) === trimmed);
     if (existing) {
+      this.updateKeyInfo(existing.id, { baseURL, models });
       this.setActiveKey(existing.id);
       return existing;
     }
@@ -213,6 +214,9 @@ class Store {
       spent: Math.max(0, Number(spent) || 0),
       addedAt: Date.now(),
     };
+    // A key from another provider has its own API address, and the models it offers.
+    if (baseURL) entry.baseURL = String(baseURL);
+    if (Array.isArray(models) && models.length) entry.models = models.map(String).slice(0, 200);
     list.push(entry);
     this._saveKeyEntries(list);
     this.setActiveKey(id);
@@ -226,6 +230,14 @@ class Store {
     if (patch.label !== undefined) k.label = String(patch.label || '').trim().slice(0, 40) || k.label;
     if (patch.creditTotal !== undefined) k.creditTotal = Math.max(0, Number(patch.creditTotal) || 0);
     if (patch.spent !== undefined) k.spent = Math.max(0, Number(patch.spent) || 0);
+    if (patch.baseURL !== undefined) {
+      if (patch.baseURL) k.baseURL = String(patch.baseURL);
+      else delete k.baseURL;
+    }
+    if (patch.models !== undefined) {
+      if (Array.isArray(patch.models) && patch.models.length) k.models = patch.models.map(String).slice(0, 200);
+      else delete k.models;
+    }
     this._saveKeyEntries(list);
     return k;
   }
@@ -264,6 +276,13 @@ class Store {
   getKey() {
     const k = this._activeEntry();
     return k ? this._secretOf(k.id) : null;
+  }
+
+  // The key in use with its API address (null = Anthropic's) and models.
+  activeKeyInfo() {
+    const k = this._activeEntry();
+    if (!k) return null;
+    return { id: k.id, secret: this._secretOf(k.id), baseURL: k.baseURL || null, models: k.models || null };
   }
 
   // Older name kept for callers: adds the key and makes it the one in use.

@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('path');
-const { app, BrowserWindow, ipcMain, shell, safeStorage, nativeTheme, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, nativeTheme, dialog, Menu, clipboard } = require('electron');
 const { Store } = require('./store');
 const { MODELS, EFFORTS, findModel } = require('./models');
 const claude = require('./claude');
@@ -45,6 +45,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', applyTextSize);
 
   // Links in answers open in the normal web browser, never inside the app.
+  win.webContents.on('context-menu', (_e, params) => showContextMenu(params));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -60,6 +61,34 @@ function createWindow() {
 const TEXT_SIZES = { small: 0.9, normal: 1, large: 1.15 };
 function applyTextSize() {
   if (win && !win.isDestroyed()) win.webContents.setZoomFactor(TEXT_SIZES[store.getSettings().textSize] || 1);
+}
+
+// Right-click menu: Cut, Copy, Paste and spelling suggestions, like any Windows app.
+function showContextMenu(params) {
+  const f = params.editFlags || {};
+  const items = [];
+  if (params.isEditable && params.misspelledWord) {
+    for (const word of (params.dictionarySuggestions || []).slice(0, 5)) {
+      items.push({ label: word, click: () => win.webContents.replaceMisspelling(word) });
+    }
+    if (items.length) items.push({ type: 'separator' });
+  }
+  if (params.linkURL && /^https?:/i.test(params.linkURL)) {
+    items.push({ label: 'Open link', click: () => shell.openExternal(params.linkURL) });
+    items.push({ label: 'Copy link', click: () => clipboard.writeText(params.linkURL) });
+    items.push({ type: 'separator' });
+  }
+  if (params.isEditable) {
+    items.push({ label: 'Cut', role: 'cut', enabled: !!f.canCut });
+    items.push({ label: 'Copy', role: 'copy', enabled: !!f.canCopy });
+    items.push({ label: 'Paste', role: 'paste', enabled: !!f.canPaste });
+    items.push({ type: 'separator' });
+    items.push({ label: 'Select all', role: 'selectAll' });
+  } else if (params.selectionText && params.selectionText.trim()) {
+    items.push({ label: 'Copy', role: 'copy' });
+  }
+  while (items.length && items[items.length - 1].type === 'separator') items.pop();
+  if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
 }
 
 function send(channel, payload) {
@@ -125,15 +154,48 @@ function skillPrefix(text) {
 
 // Send a message in a conversation and let Claude answer (and, in agent
 // mode, work) until it is done. Used by the window and by the project chat.
+// The key in use and where to send requests. A key from another provider
+// has its own address and gets "compatible" requests.
+function apiAccess() {
+  const k = store.activeKeyInfo();
+  if (!k || !k.secret) return null;
+  return { apiKey: k.secret, baseURL: k.baseURL || BASE_URL, compat: !!k.baseURL, models: k.models };
+}
+
+// Pick the model to use: one Kite knows, or one the key's provider offers.
+function resolveModel(requested, access) {
+  const settings = store.getSettings();
+  const known = findModel(requested);
+  if (known) return known.id;
+  if (access && access.models && access.models.includes(requested)) return requested;
+  if (access && access.models && access.models.includes(settings.model)) return settings.model;
+  return (findModel(settings.model) || MODELS[0]).id;
+}
+
+// "https://example.com/v1/" -> "https://example.com" (the SDK adds /v1/...).
+function cleanBaseURL(url) {
+  const u = String(url || '').trim();
+  if (!u) return null;
+  let parsed;
+  try {
+    parsed = new URL(u);
+  } catch {
+    throw new Error('The API address should look like https://api.example.com');
+  }
+  if (!/^https?:$/.test(parsed.protocol)) throw new Error('The API address should start with https://');
+  return u.replace(/\/+$/, '').replace(/\/v1$/i, '');
+}
+
 async function runConversation(conversationId, { text, attachments, model, effort, mode }) {
-  const apiKey = store.getKey();
-  if (!apiKey) return { ok: false, error: 'Add your API key in Settings first.' };
+  const access = apiAccess();
+  if (!access) return { ok: false, error: 'Add your API key in Settings first.' };
+  const apiKey = access.apiKey;
   if (running.has(conversationId)) return { ok: false, error: 'Still working on the last message.' };
   const convo = store.getConversation(conversationId);
   if (!convo) return { ok: false, error: 'That chat no longer exists.' };
 
   const settings = store.getSettings();
-  const modelId = (findModel(model) || findModel(settings.model)).id;
+  const modelId = resolveModel(model || settings.model, access);
   const isFirst = convo.messages.filter((m) => m.role === 'user' && m.kind !== 'tool_results').length === 0;
   if (mode) convo.mode = mode;
   if (convo.role === 'coordinator') convo.mode = 'agent';
@@ -168,7 +230,8 @@ async function runConversation(conversationId, { text, attachments, model, effor
   try {
     const result = await runTask({
       apiKey,
-      baseURL: BASE_URL,
+      baseURL: access.baseURL,
+      compat: access.compat,
       convo,
       model: modelId,
       effort,
@@ -210,7 +273,7 @@ async function runConversation(conversationId, { text, attachments, model, effor
     });
     save(convo);
     emit({ type: 'done', settings: store.getSettings(), limited: !!result.limited });
-    if (isFirst && convo.role !== 'coordinator') nameConversation(convo.id, apiKey, text);
+    if (isFirst && convo.role !== 'coordinator') nameConversation(convo.id, access, text, modelId);
     return { ok: true };
   } catch (err) {
     const fresh = store.getConversation(conversationId);
@@ -324,13 +387,27 @@ function registerIpc() {
   ipcMain.handle('key:set', async (_e, key, info = {}) => {
     const trimmed = String(key || '').trim();
     if (!trimmed) return { ok: false, error: 'Paste your API key first.' };
+    let baseURL;
     try {
-      await claude.testKey({ apiKey: trimmed, baseURL: BASE_URL });
+      baseURL = cleanBaseURL(info.baseURL);
     } catch (err) {
-      return { ok: false, error: claude.friendlyError(err) };
+      return { ok: false, error: err.message };
+    }
+    let models = [];
+    try {
+      models = await claude.testKey({ apiKey: trimmed, baseURL: baseURL || BASE_URL });
+    } catch (err) {
+      let error = claude.friendlyError(err);
+      if (baseURL) {
+        error += ' Check that the API address is the one your key\'s website gives for Claude (Anthropic) requests.';
+      } else if (!trimmed.startsWith('sk-ant-')) {
+        error +=
+          " This isn't a key from Anthropic (those start with sk-ant-). If you got it from another website that sells Claude access, fill in the API address that website gives you.";
+      }
+      return { ok: false, error };
     }
     try {
-      store.addKey(trimmed, info);
+      store.addKey(trimmed, { label: info.label, creditTotal: info.creditTotal, baseURL, models: baseURL ? models : null });
     } catch (err) {
       return { ok: false, error: `The key works, but could not be saved: ${err.message}` };
     }
@@ -524,11 +601,16 @@ async function wrap(fn) {
   }
 }
 
-async function nameConversation(id, apiKey, firstMessage) {
+async function nameConversation(id, access, firstMessage, modelId) {
   try {
     const current = store.getConversation(id);
     if (!current || current.title !== 'New chat') return;
-    const { title, cost } = await claude.makeTitle({ apiKey, baseURL: BASE_URL, firstMessage: firstMessage || 'Attached files' });
+    const { title, cost } = await claude.makeTitle({
+      apiKey: access.apiKey,
+      baseURL: access.baseURL,
+      firstMessage: firstMessage || 'Attached files',
+      model: access.compat ? modelId : undefined,
+    });
     const settings = store.addSpend(cost);
     if (title) {
       store.renameConversation(id, title);

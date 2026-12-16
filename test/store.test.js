@@ -104,3 +104,14 @@ test('chat folders and project files', () => {
   const p = s.createProject({ name: 'Game', knowledge: [{ name: 'notes.md', text: 'hello' }, { bad: 1 }] });
   assert.deepStrictEqual(s.getProject(p.id).knowledge, [{ name: 'notes.md', text: 'hello' }]);
 });
+
+test('a key from another provider keeps its API address and models', () => {
+  const s = tmpStore();
+  s.addKey('sk-vabcdef123456', { label: 'Venus', baseURL: 'https://api.example.dev', models: ['claude-opus-5-5', 'claude-sonnet-4-5'] });
+  const info = s.activeKeyInfo();
+  assert.strictEqual(info.secret, 'sk-vabcdef123456');
+  assert.strictEqual(info.baseURL, 'https://api.example.dev');
+  assert.deepStrictEqual(info.models, ['claude-opus-5-5', 'claude-sonnet-4-5']);
+  s.addKey('sk-ant-api03-normal-key-1', {});
+  assert.strictEqual(s.activeKeyInfo().baseURL, null);
+});
