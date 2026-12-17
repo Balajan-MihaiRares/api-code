@@ -32,6 +32,13 @@ function claudeDesktopDirs() {
     } catch {
       /* no Store packages */
     }
+    // The Store app can also keep its data in %LOCALAPPDATA%\Claude-Data\<package>.
+    try {
+      const data = path.join(local, 'Claude-Data');
+      for (const d of fs.readdirSync(data)) dirs.push(path.join(data, d));
+    } catch {
+      /* none */
+    }
   }
   return [...new Set(dirs)];
 }
@@ -62,7 +69,12 @@ function findClaudeDesktopServers(baseDir = claudeDesktopDir()) {
     for (const id of fs.readdirSync(extDir)) {
       const dir = path.join(extDir, id);
       const manifest = readJSON(path.join(dir, 'manifest.json'), null);
-      const mc = manifest && manifest.server && manifest.server.mcp_config;
+      let mc = manifest && manifest.server && manifest.server.mcp_config;
+      // Extensions of type "uv" are started with `uv run` in their folder.
+      if (manifest && manifest.server && manifest.server.type === 'uv' && !(mc && mc.command)) {
+        const entry = manifest.server.entry_point;
+        mc = { command: 'uv', args: ['run', ...(entry && /\.py$/.test(entry) ? [entry] : [path.basename(id).split('.').pop()]) ], env: (mc && mc.env) || {} };
+      }
       if (!mc || !mc.command) continue;
       const settings = readJSON(path.join(settingsDir, `${id}.json`), {});
       if (settings.isEnabled === false) continue;
