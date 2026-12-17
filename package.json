@@ -1,7 +1,7 @@
 {
   "name": "kite-chat",
   "productName": "Kite",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "A private desktop chat app for your own Claude API key.",
   "main": "src/main/main.js",
   "private": true,

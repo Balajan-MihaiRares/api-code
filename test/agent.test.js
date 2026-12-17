@@ -80,3 +80,13 @@ test('add-ons are found in the Store version of the Claude app, Claude Code, and
   assert.throws(() => parseServerConfig('{"web":{"url":"https://x"}}'), /online server/);
   assert.throws(() => parseServerConfig('hello'), /valid add-on setting/);
 });
+
+test('a uv-type extension (Blender) is started with uv run, from a Claude-Data folder', () => {
+  const { findClaudeDesktopServers } = require('../src/main/mcp');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kite-uv-'));
+  const dir = path.join(base, 'Claude Extensions', 'ant.dir.gh.blender.blender-mcp');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ name: 'blender-mcp', display_name: 'Blender', server: { type: 'uv' } }));
+  const [s] = findClaudeDesktopServers(base);
+  assert.deepStrictEqual([s.name, s.command, s.args, s.cwd], ['Blender', 'uv', ['run', 'blender-mcp'], dir]);
+});
