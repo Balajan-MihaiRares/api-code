@@ -64,42 +64,66 @@ function findClaudeDesktopServers(baseDir = claudeDesktopDir()) {
     if (s && s.command) found.push({ name, command: s.command, args: s.args || [], env: s.env || {}, from: 'Claude app settings' });
   }
   const extDir = path.join(baseDir, 'Claude Extensions');
-  const settingsDir = path.join(baseDir, 'Claude Extensions Settings');
   if (fs.existsSync(extDir)) {
     for (const id of fs.readdirSync(extDir)) {
-      const dir = path.join(extDir, id);
-      const manifest = readJSON(path.join(dir, 'manifest.json'), null);
-      let mc = manifest && manifest.server && manifest.server.mcp_config;
-      // Extensions of type "uv" are started with `uv run` in their folder.
-      if (manifest && manifest.server && manifest.server.type === 'uv' && !(mc && mc.command)) {
-        const entry = manifest.server.entry_point;
-        mc = { command: 'uv', args: ['run', ...(entry && /\.py$/.test(entry) ? [entry] : [path.basename(id).split('.').pop()]) ], env: (mc && mc.env) || {} };
-      }
-      if (!mc || !mc.command) continue;
-      const settings = readJSON(path.join(settingsDir, `${id}.json`), {});
-      if (settings.isEnabled === false) continue;
-      const user = settings.userConfig || {};
-      const fill = (v) =>
-        String(v)
-          .replace(/\$\{__dirname\}/g, dir)
-          .replace(/\$\{HOME\}/g, os.homedir())
-          .replace(/\$\{user_config\.([^}]+)\}/g, (_, k) => {
-            const val = user[k] !== undefined ? user[k] : manifest.user_config && manifest.user_config[k] && manifest.user_config[k].default;
-            return Array.isArray(val) ? val.join(',') : val === undefined ? '' : String(val);
-          });
-      const env = {};
-      for (const [k, v] of Object.entries(mc.env || {})) env[k] = fill(v);
-      found.push({
-        name: manifest.display_name || manifest.name || id,
-        command: fill(mc.command),
-        args: (mc.args || []).map(fill),
-        env,
-        cwd: dir,
-        from: 'Claude app extension',
-      });
+      const s = extensionServer(path.join(extDir, id));
+      if (s) found.push(s);
     }
   }
   return found;
+}
+
+// One installed Claude app extension, read from its folder. Returns null if
+// it can't be started or is turned off in the Claude app.
+function extensionServer(dir) {
+  const id = path.basename(dir);
+  const manifest = readJSON(path.join(dir, 'manifest.json'), null);
+  let mc = manifest && manifest.server && manifest.server.mcp_config;
+  // Extensions of type "uv" are run by the host with `uv run` in their folder.
+  if (manifest && manifest.server && manifest.server.type === 'uv' && !(mc && mc.command)) {
+    const entry = manifest.server.entry_point || id.split('.').pop();
+    mc = { command: 'uv', args: ['run', '--directory', '${__dirname}', entry], env: (mc && mc.env) || {} };
+  }
+  if (!mc || !mc.command) return null;
+  const settings = readJSON(path.join(path.dirname(path.dirname(dir)), 'Claude Extensions Settings', `${id}.json`), {});
+  if (settings.isEnabled === false) return null;
+  const user = settings.userConfig || {};
+  const fill = (v) =>
+    String(v)
+      .replace(/\$\{__dirname\}/g, dir)
+      .replace(/\$\{HOME\}/g, os.homedir())
+      .replace(/\$\{user_config\.([^}]+)\}/g, (_, k) => {
+        const val = user[k] !== undefined ? user[k] : manifest.user_config && manifest.user_config[k] && manifest.user_config[k].default;
+        return Array.isArray(val) ? val.join(',') : val === undefined ? '' : String(val);
+      });
+  const env = {};
+  for (const [k, v] of Object.entries(mc.env || {})) env[k] = fill(v);
+  return {
+    name: manifest.display_name || manifest.name || id,
+    command: fill(mc.command),
+    args: (mc.args || []).map(fill),
+    env,
+    cwd: dir,
+    from: 'Claude app extension',
+  };
+}
+
+// The Claude app brings its own uv, so people often don't have it on PATH.
+// Look in the places uv's installers put it.
+function findUv(env = process.env) {
+  const exe = process.platform === 'win32' ? 'uv.exe' : 'uv';
+  const home = os.homedir();
+  const dirs = [...String(env.PATH || env.Path || '').split(path.delimiter)];
+  if (env.UV_INSTALL_DIR) dirs.push(env.UV_INSTALL_DIR);
+  dirs.push(path.join(home, '.local', 'bin'), path.join(home, '.cargo', 'bin'));
+  if (process.platform === 'win32') {
+    const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+    dirs.push(path.join(local, 'Programs', 'uv'), path.join(local, 'Microsoft', 'WinGet', 'Links'), path.join(home, 'anaconda3', 'Scripts'));
+  }
+  for (const d of dirs) {
+    if (d && fs.existsSync(path.join(d, exe))) return path.join(d, exe);
+  }
+  return null;
 }
 
 // Servers set up in Claude Code (~/.claude.json) for all projects.
@@ -242,22 +266,32 @@ class McpManager {
     const existing = this.conns.get(name);
     if (existing && existing.status === 'on') return existing;
     if (existing && existing.pending) return existing.pending;
-    const s = readJSON(this.file, []).find((x) => x.name === name);
+    let s = readJSON(this.file, []).find((x) => x.name === name);
     if (!s) throw new Error(`No add-on called ${name}`);
     const entry = { status: 'starting', tools: [] };
     this.conns.set(name, entry);
+    let transport;
+    let stderr = '';
     entry.pending = (async () => {
       try {
+        // Re-read Claude app extensions, so a fix in how Kite starts them
+        // applies without removing and importing the add-on again.
+        const ext = s.from === 'Claude app extension' && s.cwd ? extensionServer(s.cwd) : null;
+        if (ext) s = { ...s, command: ext.command, args: ext.args, env: { ...ext.env, ...(s.env || {}) } };
         let command = s.command;
         const env = { ...getDefaultEnvironment(), ...process.env, ...(s.env || {}) };
+        if (command === 'uv' || command === 'uvx') {
+          const uv = findUv(env);
+          if (!uv) throw new Error('This add-on needs a program called uv, which isn\'t on this computer. Install it from https://docs.astral.sh/uv/ and then click Test again.');
+          command = command === 'uvx' ? path.join(path.dirname(uv), path.basename(uv).replace(/^uv/, 'uvx')) : uv;
+        }
         // Many add-ons are started with "node". If Node.js isn't installed,
         // use the copy of Node that is built into Kite.
         if (command === 'node') {
           command = process.execPath;
           env.ELECTRON_RUN_AS_NODE = '1';
         }
-        const transport = new StdioClientTransport({ command, args: s.args || [], env, cwd: s.cwd, stderr: 'pipe' });
-        let stderr = '';
+        transport = new StdioClientTransport({ command, args: s.args || [], env, cwd: s.cwd, stderr: 'pipe' });
         if (transport.stderr) transport.stderr.on('data', (d) => (stderr = (stderr + d.toString()).slice(-2000)));
         const client = new Client({ name: 'kite', version: '0.2.0' });
         await withTimeout(client.connect(transport), 60_000, 'The add-on took too long to start.');
@@ -272,9 +306,13 @@ class McpManager {
         entry.stderr = () => stderr;
         return entry;
       } catch (e) {
+        // The add-on's own error output usually says why it stopped.
+        const why = stderr.trim().split(/\r?\n/).slice(-8).join('\n');
+        const err = why ? new Error(`${e.message}\n\nWhat the add-on said:\n${why}`) : e;
         entry.status = 'error';
-        entry.error = e.message;
-        throw e;
+        entry.error = err.message;
+        if (transport) transport.close().catch(() => {});
+        throw err;
       } finally {
         entry.pending = null;
       }
@@ -340,4 +378,4 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, new Promise((_, rej) => (t = setTimeout(() => rej(new Error(message)), ms)))]).finally(() => clearTimeout(t));
 }
 
-module.exports = { McpManager, findClaudeDesktopServers, findClaudeCodeServers, parseServerConfig, claudeDesktopDir, claudeDesktopDirs };
+module.exports = { McpManager, findClaudeDesktopServers, extensionServer, findUv, findClaudeCodeServers, parseServerConfig, claudeDesktopDir, claudeDesktopDirs };

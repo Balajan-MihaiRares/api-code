@@ -88,5 +88,15 @@ test('a uv-type extension (Blender) is started with uv run, from a Claude-Data f
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ name: 'blender-mcp', display_name: 'Blender', server: { type: 'uv' } }));
   const [s] = findClaudeDesktopServers(base);
-  assert.deepStrictEqual([s.name, s.command, s.args, s.cwd], ['Blender', 'uv', ['run', 'blender-mcp'], dir]);
+  assert.deepStrictEqual([s.name, s.command, s.args, s.cwd], ['Blender', 'uv', ['run', '--directory', dir, 'blender-mcp'], dir]);
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ display_name: 'Blender', server: { type: 'uv', entry_point: 'src/server.py' } }));
+  assert.deepStrictEqual(findClaudeDesktopServers(base)[0].args, ['run', '--directory', dir, 'src/server.py']);
+});
+
+test("Test shows what a failing add-on printed before it stopped", async () => {
+  const { McpManager } = require('../src/main/mcp');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kite-err-')), 'addons.json');
+  const m = new McpManager(file);
+  m.upsert({ name: 'Broken', command: 'node', args: ['-e', "console.error('ModuleNotFoundError: No module named blender_mcp'); process.exit(1)"] });
+  await assert.rejects(m.connect('Broken'), /What the add-on said:\nModuleNotFoundError: No module named blender_mcp/);
 });
