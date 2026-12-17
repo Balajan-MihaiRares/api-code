@@ -57,3 +57,26 @@ test('without memory or folder the prompt says so and offers no memory tools', (
   const r = buildSystemPrompt({ mode: 'chat', memory: { enabled: true, writable: false, text: '' } });
   assert.ok(r.includes('You cannot change it.'));
 });
+
+test('add-ons are found in the Store version of the Claude app, Claude Code, and pasted settings', () => {
+  const { McpManager, parseServerConfig } = require('../src/main/mcp');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kite-mcp-'));
+  const storeDir = path.join(root, 'store', 'Claude');
+  const missing = path.join(root, 'nothing-here');
+  fs.mkdirSync(storeDir, { recursive: true });
+  fs.writeFileSync(path.join(storeDir, 'claude_desktop_config.json'), JSON.stringify({ mcpServers: { Roblox_Studio: { command: 'C:\\\\Roblox\\\\mcp.exe', args: ['--stdio'] } } }));
+  const home = path.join(root, 'home');
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { blender: { command: 'uvx', args: ['blender-mcp'] } } }));
+  const m = new McpManager(path.join(root, 'addons.json'));
+  const r = m.importFromClaudeDesktop([missing, storeDir], home);
+  assert.deepStrictEqual(r.added.sort(), ['Roblox_Studio', 'blender']);
+  assert.strictEqual(r.report.find((x) => x.where === missing).exists, false);
+  assert.strictEqual(m.importFromClaudeDesktop([storeDir], home).added.length, 0);
+
+  assert.strictEqual(parseServerConfig('{"mcpServers":{"a":{"command":"x"}}}')[0].name, 'a');
+  assert.strictEqual(parseServerConfig('"b": {"command":"y","args":["1"]}')[0].args[0], '1');
+  assert.strictEqual(parseServerConfig('{"command":"z"}', 'Mine')[0].name, 'Mine');
+  assert.throws(() => parseServerConfig('{"web":{"url":"https://x"}}'), /online server/);
+  assert.throws(() => parseServerConfig('hello'), /valid add-on setting/);
+});

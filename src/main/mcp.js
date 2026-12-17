@@ -17,6 +17,25 @@ function claudeDesktopDir() {
   return path.join(os.homedir(), '.config', 'Claude');
 }
 
+// Every place a Claude desktop app might keep its settings. On Windows the
+// Microsoft Store version of the app keeps them somewhere else than the
+// regular installer does.
+function claudeDesktopDirs() {
+  const dirs = [claudeDesktopDir()];
+  if (process.platform === 'win32') {
+    const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const pkgs = path.join(local, 'Packages');
+    try {
+      for (const d of fs.readdirSync(pkgs)) {
+        if (/^(Claude|Anthropic)/i.test(d)) dirs.push(path.join(pkgs, d, 'LocalCache', 'Roaming', 'Claude'));
+      }
+    } catch {
+      /* no Store packages */
+    }
+  }
+  return [...new Set(dirs)];
+}
+
 function toolSafe(s) {
   return String(s).replace(/[^a-zA-Z0-9_-]+/g, '_');
 }
@@ -69,6 +88,46 @@ function findClaudeDesktopServers(baseDir = claudeDesktopDir()) {
     }
   }
   return found;
+}
+
+// Servers set up in Claude Code (~/.claude.json) for all projects.
+function findClaudeCodeServers(home = os.homedir()) {
+  const cfg = readJSON(path.join(home, '.claude.json'), {});
+  const found = [];
+  for (const [name, s] of Object.entries(cfg.mcpServers || {})) {
+    if (s && s.command) found.push({ name, command: s.command, args: s.args || [], env: s.env || {}, from: 'Claude Code settings' });
+  }
+  return found;
+}
+
+// Turn pasted text into servers. Accepts the whole config file
+// ({"mcpServers": {...}}), just the {"name": {...}} part, or one server
+// ({"command": "...", "args": [...]}).
+function parseServerConfig(text, fallbackName = 'My add-on') {
+  let data;
+  try {
+    data = JSON.parse(String(text).trim());
+  } catch {
+    // People often paste a fragment like  "blender": { ... }  without the braces.
+    try {
+      data = JSON.parse(`{${String(text).trim().replace(/,\s*$/, '')}}`);
+    } catch {
+      throw new Error("That doesn't look like a valid add-on setting. Paste the whole block, starting with { and ending with }.");
+    }
+  }
+  if (data && data.mcpServers) data = data.mcpServers;
+  if (data && typeof data.command === 'string') data = { [fallbackName]: data };
+  const out = [];
+  for (const [name, sv] of Object.entries(data || {})) {
+    if (!sv || typeof sv !== 'object') continue;
+    if (typeof sv.command !== 'string' || !sv.command.trim()) {
+      if (sv.url) throw new Error(`"${name}" is an online server (it has a web address), which Kite can't connect to yet. Kite works with add-ons that run on this computer.`);
+      continue;
+    }
+    out.push({ name, command: sv.command, args: Array.isArray(sv.args) ? sv.args.map(String) : [], env: sv.env && typeof sv.env === 'object' ? sv.env : {}, from: 'Pasted' });
+  }
+  if (!out.length) throw new Error('No add-on found in that text. It should have a "command" for each add-on.');
+  return out;
 }
 
 class McpManager {
@@ -128,17 +187,41 @@ class McpManager {
     return this.list();
   }
 
-  importFromClaudeDesktop() {
-    const found = findClaudeDesktopServers();
+  // Reads the Claude app's (and Claude Code's) settings. `report` says where
+  // Kite looked, so that when nothing is found the person can see why.
+  importFromClaudeDesktop(dirs = claudeDesktopDirs(), home = os.homedir()) {
+    const report = [];
+    const found = [];
+    for (const dir of dirs) {
+      const exists = fs.existsSync(dir);
+      const here = exists ? findClaudeDesktopServers(dir) : [];
+      report.push({ where: dir, exists, servers: here.map((x) => x.name) });
+      found.push(...here);
+    }
+    const code = findClaudeCodeServers(home);
+    report.push({ where: path.join(home, '.claude.json'), exists: fs.existsSync(path.join(home, '.claude.json')), servers: code.map((x) => x.name) });
+    found.push(...code);
+    return { ...this.addServers(found), report };
+  }
+
+  addServers(servers) {
     const list = readJSON(this.file, []);
     const added = [];
-    for (const f of found) {
-      if (list.some((s) => s.name === f.name)) continue;
+    const skipped = [];
+    for (const f of servers) {
+      if (list.some((s) => s.name === f.name)) {
+        skipped.push(f.name);
+        continue;
+      }
       list.push({ ...f, enabled: true, autoApprove: false });
       added.push(f.name);
     }
     this._save(list);
-    return { added, list: this.list() };
+    return { added, skipped, list: this.list() };
+  }
+
+  importFromText(text, name) {
+    return this.addServers(parseServerConfig(text, name));
   }
 
   // ---------- running ----------
@@ -245,4 +328,4 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, new Promise((_, rej) => (t = setTimeout(() => rej(new Error(message)), ms)))]).finally(() => clearTimeout(t));
 }
 
-module.exports = { McpManager, findClaudeDesktopServers, claudeDesktopDir };
+module.exports = { McpManager, findClaudeDesktopServers, findClaudeCodeServers, parseServerConfig, claudeDesktopDir, claudeDesktopDirs };
