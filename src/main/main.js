@@ -584,6 +584,7 @@ function registerIpc() {
   ipcMain.handle('mcp:set', (_e, name, opts) => mcp.setOptions(name, opts || {}));
   ipcMain.handle('mcp:remove', (_e, name) => mcp.remove(name));
   ipcMain.handle('mcp:import', () => wrap(async () => mcp.importFromClaudeDesktop()));
+  ipcMain.handle('mcp:importText', (_e, text, name) => wrap(async () => mcp.importFromText(text, name)));
   ipcMain.handle('mcp:test', (_e, name) =>
     wrap(async () => {
       mcp.disconnect(name);

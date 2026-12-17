@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld('kite', {
   setAddon: call('mcp:set'),
   removeAddon: call('mcp:remove'),
   importAddons: call('mcp:import'),
+  importAddonText: call('mcp:importText'),
   testAddon: call('mcp:test'),
 
   onChatEvent: on('chat:event'),

@@ -1740,13 +1740,43 @@ async function renderAddonList(list) {
   }
 }
 
+function showAddonReport(report) {
+  const box = $('addonReportBox');
+  box.hidden = !report || !report.length;
+  const ul = $('addonReport');
+  ul.replaceChildren();
+  for (const r of report || []) {
+    const what = !r.exists ? 'not found' : r.servers.length ? `found: ${r.servers.join(', ')}` : 'nothing in it';
+    ul.appendChild(el('li', '', `${r.where} (${what})`));
+  }
+}
+
 $('addonImportBtn').addEventListener('click', async () => {
+  $('addonMsg').textContent = 'Looking…';
   const r = await window.kite.importAddons();
   if (!r.ok) {
     $('addonMsg').textContent = r.error;
     return;
   }
-  $('addonMsg').textContent = r.added.length ? `Imported: ${r.added.join(', ')}` : "No new add-ons were found in the Claude app's settings.";
+  const parts = [];
+  if (r.added.length) parts.push(`Imported: ${r.added.join(', ')}.`);
+  if (r.skipped && r.skipped.length) parts.push(`Already here: ${r.skipped.join(', ')}.`);
+  if (!parts.length) {
+    parts.push("Kite didn't find any add-ons in the Claude app's settings. Open \"Where Kite looked\" below to see why, or paste the add-on's settings instead.");
+    $('addonReportBox').open = true;
+  }
+  $('addonMsg').textContent = parts.join(' ');
+  showAddonReport(r.report);
+  renderAddonList(r.list);
+});
+$('addonPasteBtn').addEventListener('click', async () => {
+  const r = await window.kite.importAddonText($('addonPaste').value);
+  if (!r.ok) {
+    $('addonMsg').textContent = r.error;
+    return;
+  }
+  $('addonMsg').textContent = r.added.length ? `Added: ${r.added.join(', ')}. Click Test on it to check it starts.` : `Already here: ${r.skipped.join(', ')}.`;
+  if (r.added.length) $('addonPaste').value = '';
   renderAddonList(r.list);
 });
 $('addonAddBtn').addEventListener('click', () => {

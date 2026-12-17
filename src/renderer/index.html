@@ -310,6 +310,16 @@
             <button type="button" class="btn" id="addonAddBtn">Add one by hand…</button>
           </div>
           <p class="help" id="addonMsg"></p>
+          <details class="more" id="addonReportBox" hidden>
+            <summary>Where Kite looked</summary>
+            <ul class="help" id="addonReport"></ul>
+          </details>
+          <details class="more">
+            <summary>Paste an add-on's settings</summary>
+            <p class="help">Most add-ons' websites show a block of settings that starts with <code>{ "mcpServers": …</code>. Paste it here (right-click → Paste) and Kite adds it. If you can't find it in the Claude app, it's in the Claude app under Settings → Developer → Edit Config.</p>
+            <textarea id="addonPaste" rows="6" spellcheck="false" placeholder='{ "mcpServers": { "blender": { "command": "uvx", "args": ["blender-mcp"] } } }'></textarea>
+            <div class="row"><button type="button" class="btn" id="addonPasteBtn">Add from pasted settings</button></div>
+          </details>
         </section>
         <section class="field" id="addonForm" hidden>
           <label>New add-on</label>
